@@ -1,0 +1,21 @@
+{
+  "name": "@sapp-mcp-hub/hub",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@sapp-mcp-hub/connectors": "workspace:*",
+    "@sapp-mcp-hub/core": "workspace:*",
+    "express": "^5.3.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "@sapp-mcp-hub/connector-example": "workspace:*"
+  }
+}

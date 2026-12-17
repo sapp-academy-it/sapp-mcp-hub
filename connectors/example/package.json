@@ -1,0 +1,13 @@
+{
+  "name": "@sapp-mcp-hub/connector-example",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@sapp-mcp-hub/core": "workspace:*",
+    "zod": "^4.0.0"
+  }
+}
