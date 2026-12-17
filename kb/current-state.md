@@ -8,7 +8,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - Identity is a shared key header plus a user email header of one allowed domain (`packages/core/src/identity.ts`).
 - Every tool call writes one JSON audit line without arguments or results; unexpected errors show a generic message.
 - Connectors are listed in `connectors/registry`: `example` (tool `example_ping`) and `talenthub` (four read tools).
-- An enabled connector reads its settings at start (`configure`); missing settings stop the hub.
+- `HUB_CONNECTORS` lists the served connectors explicitly; each reads its settings at start (`configure`), missing ones stop the hub.
 - `talenthub` calls TalentHub's `mcp_*` Apps Script functions via `packages/google` (Apps Script API, system account).
 - The `mcp_*` functions TalentHub must provide: `connectors/talenthub/CONTRACT.md` (version 1).
 - The hub ships as one bundled file in a container (`deploy/`); CI checks, builds and smoke-tests the container.

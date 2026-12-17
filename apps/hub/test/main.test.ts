@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const MAIN = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 
+// The developer's own hub settings must not leak into the child: each test sets exactly what it checks.
+const CLEAN_ENV = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^(HUB_|TALENTHUB_|GOOGLE_OAUTH_|PORT$)/.test(name)),
+);
+
 let blocker: Server | undefined;
 afterEach(() => {
   blocker?.close();
@@ -13,7 +18,7 @@ afterEach(() => {
 
 function runMain(env: Record<string, string>): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ['--import', 'tsx', MAIN], { env: { ...process.env, ...env } });
+    const child = spawn(process.execPath, ['--import', 'tsx', MAIN], { env: { ...CLEAN_ENV, ...env } });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -59,7 +64,7 @@ describe('hub process start', () => {
     const port = (probe.address() as AddressInfo).port;
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     const child = spawn(process.execPath, ['--import', 'tsx', MAIN], {
-      env: { ...process.env, HUB_SHARED_KEY: 'test-shared-key-0123456789', HUB_CONNECTORS: 'example', PORT: String(port) },
+      env: { ...CLEAN_ENV, HUB_SHARED_KEY: 'test-shared-key-0123456789', HUB_CONNECTORS: 'example', PORT: String(port) },
     });
     const started = await new Promise<string>((resolve) => {
       let out = '';

@@ -164,4 +164,40 @@ describe('appsScriptClient', () => {
     await expectUpstream(client(hanging, { timeoutMs: 100 }).run('f', []));
     expect(Date.now() - started).toBeLessThan(2000);
   });
+
+  it('keeps one deadline for the whole call, including the retry after a 401', async () => {
+    let runs = 0;
+    const slow: typeof fetch = (input, init) => {
+      if (String(input) === TOKEN_URL) return Promise.resolve(json(200, { access_token: 't', expires_in: 3600 }));
+      runs += 1;
+      if (runs === 1) return new Promise((resolve) => setTimeout(() => resolve(json(401, {})), 300));
+      return new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+    };
+    const started = Date.now();
+    await expectUpstream(client(slow, { timeoutMs: 400 }).run('f', []));
+    expect(runs).toBe(2);
+    expect(Date.now() - started).toBeLessThan(600);
+  });
+
+  it('stops waiting for a token refresh at the call deadline', async () => {
+    const stuckToken: typeof fetch = (input) =>
+      String(input) === TOKEN_URL
+        ? new Promise((resolve) => setTimeout(() => resolve(json(200, { access_token: 't', expires_in: 3600 })), 1000))
+        : Promise.resolve(json(200, { done: true, response: { result: 1 } }));
+    const started = Date.now();
+    await expectUpstream(client(stuckToken, { timeoutMs: 200 }).run('f', []));
+    expect(Date.now() - started).toBeLessThan(600);
+  });
+
+  it('lets the next call refresh again after a shared refresh failed', async () => {
+    let tokenCalls = 0;
+    const g = fakeGoogle({
+      token: () => (++tokenCalls === 1 ? json(500, {}) : json(200, { access_token: 'ok', expires_in: 3600 })),
+    });
+    const c = client(g.fake);
+    await Promise.all([expectUpstream(c.run('f', [])), expectUpstream(c.run('g', []))]);
+    expect(tokenCalls).toBe(1);
+    await expect(c.run('h', [])).resolves.toEqual({ ok: true, data: 1 });
+    expect(tokenCalls).toBe(2);
+  });
 });

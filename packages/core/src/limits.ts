@@ -25,15 +25,29 @@ export function concurrencyLimiter(max: number): Limiter {
   };
 }
 
-/** A small in-memory cache with a time to live, for read results of one user. */
+/**
+ * A small in-memory cache with a time to live, for read results of one user. It holds at most
+ * `maxEntries`: past that, expired entries go first, then the oldest ones.
+ */
 export interface TtlCache<V> {
   get(key: string): V | undefined;
   set(key: string, value: V): void;
   delete(key: string): void;
+  readonly size: number;
 }
 
-export function ttlCache<V>(ttlMs: number, now: () => number = Date.now): TtlCache<V> {
+export function ttlCache<V>(ttlMs: number, now: () => number = Date.now, maxEntries = 1000): TtlCache<V> {
   const entries = new Map<string, { value: V; expires: number }>();
+  function makeRoom() {
+    if (entries.size < maxEntries) return;
+    const time = now();
+    for (const [key, entry] of entries) if (entry.expires <= time) entries.delete(key);
+    // A Map keeps insertion order, so the first keys are the oldest.
+    for (const key of entries.keys()) {
+      if (entries.size < maxEntries) break;
+      entries.delete(key);
+    }
+  }
   return {
     get(key) {
       const hit = entries.get(key);
@@ -45,10 +59,15 @@ export function ttlCache<V>(ttlMs: number, now: () => number = Date.now): TtlCac
       return hit.value;
     },
     set(key, value) {
+      entries.delete(key);
+      makeRoom();
       entries.set(key, { value, expires: now() + ttlMs });
     },
     delete(key) {
       entries.delete(key);
+    },
+    get size() {
+      return entries.size;
     },
   };
 }

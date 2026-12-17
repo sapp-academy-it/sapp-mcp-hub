@@ -13,7 +13,8 @@ Each function takes **one** parameter:
 { "version": 1, "caller": "ta.lead@sapp.edu.vn", "args": { } }
 ```
 
-- `version`: the contract version. A version the script does not support → answer `INVALID_INPUT`.
+- `version`: the contract version. A version the script does not support → answer the code `UNSUPPORTED_VERSION`; the
+  hub shows it as a failure of the source system, since the user can do nothing about it.
 - `caller`: the email of the user in the chat, already authenticated by the hub. Use it wherever the web app uses
   `Session.getActiveUser()`: roles from `vai_tro`, permission checks with `coQuyen_`, the `nhat_ky` line.
 - `args`: the tool's arguments, already validated by the hub (see each function).
@@ -25,7 +26,8 @@ Each function takes **one** parameter:
    script property, not in the code.
 2. **Apply the same permissions as the web app** for `caller`: no active role → `NO_PERMISSION`; a job the caller may
    not see → `NOT_FOUND` (so the answer does not reveal that the job exists).
-3. **Return only the fields below.** No candidate name, email, phone, CV content or CV link.
+3. **Return only the fields below.** No candidate name, email, phone, CV content or CV link, including inside free
+   text such as an approval `title`: the hub cannot tell a name inside text, so the script must leave it out.
 4. **Write the `nhat_ky` line** as the web app does, with the caller's email and a note that it came from Copilot.
 5. **Answer with the envelope**, never by throwing on purpose:
 
@@ -34,8 +36,9 @@ Each function takes **one** parameter:
 { "ok": false, "error": { "code": "NO_PERMISSION" } }
 ```
 
-Error codes: `NO_PERMISSION`, `NOT_FOUND`, `INVALID_INPUT`. Any other code, a thrown exception, or a time over 30 seconds
-is shown to the user as "the source system is failing". Messages are not read: the hub shows its own text per code.
+Error codes: `NO_PERMISSION`, `NOT_FOUND`, `INVALID_INPUT`. Any other code (`UNSUPPORTED_VERSION` included), a thrown
+exception, or a call longer than the hub's time limit (`TALENTHUB_TIMEOUT_MS`, 30 seconds by default) is shown to the
+user as "the source system is failing". Messages are not read: the hub shows its own text per code.
 
 ## Types
 
@@ -75,7 +78,7 @@ is shown to the user as "the source system is failing". Messages are not read: t
 ### `mcp_pendingApprovals`
 
 - `args`: `{}`.
-- `data`: `{ "items": [ { "approvalId": string, "kind": string, "jobId": string | null, "title": string, "createdAt": ISO 8601 string } ] }`:
+- `data`: `{ "items": [ { "approvalId": string, "kind": string, "jobId": string | null, "title": string, "createdAt": ISO 8601 date-time with offset, like "2026-12-16T03:00:00Z" } ] }`:
   rows of `hang_duyet` waiting for a decision that the caller is allowed to decide.
 
 ## Deployment on the TalentHub side

@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createTalentHubConnector } from '@sapp-mcp-hub/connector-talenthub';
-import { concurrencyLimiter, headerIdentity, type AuditEntry } from '@sapp-mcp-hub/core';
+import { concurrencyLimiter, headerIdentity, HubError, type AuditEntry } from '@sapp-mcp-hub/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHubApp } from '../src/app';
 
@@ -15,13 +15,14 @@ afterEach(() => {
   server = undefined;
 });
 
-async function startWithFakeTalentHub() {
+async function startWithFakeTalentHub(fail = false) {
   const audit: AuditEntry[] = [];
   const calls: unknown[][] = [];
   const connector = createTalentHubConnector({
     client: {
       async run(_fn, params) {
         calls.push(params);
+        if (fail) throw new HubError('UPSTREAM_FAILED');
         return { ok: true, data: { jobs: [] } };
       },
     },
@@ -70,5 +71,14 @@ describe('talenthub through the hub', () => {
     expect(allowed.isError).toBeFalsy();
     expect(calls).toEqual([[{ version: 1, caller: 'hm.one@sapp.edu.vn', args: {} }]]);
     expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['talenthub_list_jobs:REFUSED', 'talenthub_list_jobs:ok']);
+  });
+
+  it('shows the source-failure message and audits UPSTREAM_FAILED when TalentHub cannot be reached', async () => {
+    const { client, audit } = await startWithFakeTalentHub(true);
+    const result = await client.callTool({ name: 'talenthub_overdue_jobs', arguments: {} });
+    await client.close();
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: 'text', text: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.' }]);
+    expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['talenthub_overdue_jobs:UPSTREAM_FAILED']);
   });
 });

@@ -43,4 +43,21 @@ describe('ttlCache', () => {
     cache.delete('k');
     expect(cache.get('k')).toBeUndefined();
   });
+
+  it('stays within its entry cap, dropping expired entries first and then the oldest', () => {
+    let now = 0;
+    const cache = ttlCache<number>(100, () => now, 3);
+    cache.set('old-expired', 1);
+    now = 50;
+    cache.set('a', 2);
+    cache.set('b', 3);
+    now = 120;
+    cache.set('c', 4);
+    expect(cache.size).toBe(3);
+    expect(cache.get('a')).toBe(2);
+    cache.set('d', 5);
+    expect(cache.size).toBe(3);
+    expect(cache.get('a')).toBeUndefined();
+    expect([cache.get('b'), cache.get('c'), cache.get('d')]).toEqual([3, 4, 5]);
+  });
 });

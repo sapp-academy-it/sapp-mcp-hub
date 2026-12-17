@@ -1,7 +1,13 @@
 import { HubError, type ToolDefinition } from '@sapp-mcp-hub/core';
 import type { AppsScriptClient } from '@sapp-mcp-hub/google';
 import { describe, expect, it } from 'vitest';
-import { createTalentHubConnector, readTalentHubSettings, talenthubConnector } from '../src/index';
+import type { AppsScriptClientOptions } from '@sapp-mcp-hub/google';
+import {
+  configurableTalentHubConnector,
+  createTalentHubConnector,
+  readTalentHubSettings,
+  talenthubConnector,
+} from '../src/index';
 
 const WEB = 'https://talenthub.example/exec';
 const JOB = {
@@ -181,5 +187,70 @@ describe('talenthub settings', () => {
 
   it('the registered connector throws at configure time without settings', () => {
     expect(() => talenthubConnector.configure!({})).toThrow('missing or invalid: TALENTHUB_DEPLOYMENT_ID');
+  });
+
+  it('trims spaces around the web address instead of putting them into every link', () => {
+    expect(readTalentHubSettings({ ...full, TALENTHUB_WEB_URL: '  https://x.example/exec ' }).TALENTHUB_WEB_URL).toBe(
+      'https://x.example/exec',
+    );
+  });
+
+  it('treats empty optional variables as not set, so the defaults apply', () => {
+    expect(
+      readTalentHubSettings({ ...full, TALENTHUB_CACHE_SECONDS: '', TALENTHUB_TIMEOUT_MS: '', TALENTHUB_DEV_MODE: '' }),
+    ).toMatchObject({ TALENTHUB_CACHE_SECONDS: 30, TALENTHUB_TIMEOUT_MS: 30000, TALENTHUB_DEV_MODE: 'false' });
+  });
+});
+
+describe('configurable talenthub connector', () => {
+  const full = {
+    TALENTHUB_DEPLOYMENT_ID: 'dep-1',
+    TALENTHUB_WEB_URL: 'https://talenthub.example/exec',
+    GOOGLE_OAUTH_CLIENT_ID: 'cid',
+    GOOGLE_OAUTH_CLIENT_SECRET: 'secret',
+    GOOGLE_OAUTH_REFRESH_TOKEN: 'refresh',
+    TALENTHUB_DEV_MODE: 'true',
+    TALENTHUB_TIMEOUT_MS: '5000',
+  };
+
+  function build() {
+    const made: AppsScriptClientOptions[] = [];
+    const runs: unknown[][] = [];
+    const c = configurableTalentHubConnector((options) => {
+      made.push(options);
+      return {
+        async run(_fn, params) {
+          runs.push(params);
+          return { ok: true, data: { jobs: [JOB] } };
+        },
+      };
+    });
+    const list = c.tools.find((t) => t.name === 'talenthub_list_jobs') as ToolDefinition;
+    const callList = () => list.handler({}, { identity: { email: 'ta.lead@sapp.edu.vn' }, connectorId: 'talenthub' });
+    return { c, made, runs, callList };
+  }
+
+  it('builds its client from the settings and answers once configured', async () => {
+    const t = build();
+    t.c.configure!(full);
+    expect(t.made).toEqual([
+      { deploymentId: 'dep-1', clientId: 'cid', clientSecret: 'secret', refreshToken: 'refresh', devMode: true, timeoutMs: 5000 },
+    ]);
+    await expect(t.callList()).resolves.toMatchObject({ data: { jobs: [{ jobId: 'JOB-THU-BCS-01', link: 'https://talenthub.example/exec' }] } });
+  });
+
+  it('answers UPSTREAM_FAILED, not stale data, when a later configure fails', async () => {
+    const t = build();
+    t.c.configure!(full);
+    expect(() => t.c.configure!({})).toThrow('missing or invalid');
+    await expect(t.callList()).rejects.toMatchObject({ code: 'UPSTREAM_FAILED' });
+    expect(t.runs).toEqual([]);
+  });
+
+  it('keeps each connector instance separate', async () => {
+    const configuredOne = build();
+    const fresh = build();
+    configuredOne.c.configure!(full);
+    await expect(fresh.callList()).rejects.toMatchObject({ code: 'UPSTREAM_FAILED' });
   });
 });

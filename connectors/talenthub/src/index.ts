@@ -7,12 +7,13 @@ import {
   type Environment,
   type ToolDefinition,
 } from '@sapp-mcp-hub/core';
-import { appsScriptClient, type AppsScriptClient } from '@sapp-mcp-hub/google';
+import { appsScriptClient, type AppsScriptClient, type AppsScriptClientOptions } from '@sapp-mcp-hub/google';
 import { z } from 'zod';
 import {
   CONTRACT_VERSION,
   envelopeSchema,
   functions,
+  JOB_ID_PATTERN,
   type ContractRequest,
   type FunctionArgs,
   type FunctionData,
@@ -52,7 +53,6 @@ export function talentHubCaller(deps: TalentHubDependencies): Call {
   };
 }
 
-const JOB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 function withLink(job: Job, webUrl: string) {
   return { ...job, link: webUrl };
@@ -88,7 +88,7 @@ function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition
       description:
         'Tổng quan một tin tuyển dụng: thông tin tin và số đơn ứng tuyển ở từng bước của quy trình. Không có danh sách ứng viên.',
       readOnly: true,
-      inputSchema: z.object({ jobId: z.string().regex(JOB_ID).describe('Mã tin, ví dụ JOB-THU-BCS-01.') }).strict(),
+      inputSchema: z.object({ jobId: z.string().regex(JOB_ID_PATTERN).describe('Mã tin, ví dụ JOB-THU-BCS-01.') }).strict(),
       async handler(args, context) {
         const { call, webUrl } = state();
         const data = await call('mcp_jobOverview', context.identity.email, args);
@@ -137,19 +137,24 @@ export function createTalentHubConnector(deps: TalentHubDependencies): Connector
   return defineConnector({ ...META, tools: buildTools(() => state) });
 }
 
+// An empty variable counts as not set, so a blank line in .env takes the default instead of 0.
+const optional = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === '' ? undefined : v), schema);
+
 const settingsSchema = z.object({
   TALENTHUB_DEPLOYMENT_ID: z.string().trim().min(1),
-  TALENTHUB_WEB_URL: z.url({ protocol: /^https?$/ }),
+  TALENTHUB_WEB_URL: z.string().trim().pipe(z.url({ protocol: /^https?$/ })),
   GOOGLE_OAUTH_CLIENT_ID: z.string().trim().min(1),
   GOOGLE_OAUTH_CLIENT_SECRET: z.string().trim().min(1),
   GOOGLE_OAUTH_REFRESH_TOKEN: z.string().trim().min(1),
-  TALENTHUB_DEV_MODE: z.enum(['true', 'false']).default('false'),
-  TALENTHUB_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
-  TALENTHUB_CACHE_SECONDS: z.coerce.number().int().min(0).max(600).default(30),
+  TALENTHUB_DEV_MODE: optional(z.enum(['true', 'false']).default('false')),
+  TALENTHUB_TIMEOUT_MS: optional(z.coerce.number().int().min(1000).max(120_000).default(30_000)),
+  TALENTHUB_CACHE_SECONDS: optional(z.coerce.number().int().min(0).max(600).default(30)),
 });
 
+export type TalentHubSettings = z.output<typeof settingsSchema>;
+
 /** Reads the connector's settings. The message names the variables only, never their values. */
-export function readTalentHubSettings(env: Environment) {
+export function readTalentHubSettings(env: Environment): TalentHubSettings {
   const parsed = settingsSchema.safeParse(env);
   if (!parsed.success) {
     const names = [...new Set(parsed.error.issues.map((issue) => String(issue.path[0])))];
@@ -158,30 +163,40 @@ export function readTalentHubSettings(env: Environment) {
   return parsed.data;
 }
 
-let configured: { call: Call; webUrl: string } | undefined;
+/**
+ * A TalentHub connector that reads its settings when the hub starts. Each one keeps its own state;
+ * `makeClient` is replaced only in tests.
+ */
+export function configurableTalentHubConnector(
+  makeClient: (options: AppsScriptClientOptions) => AppsScriptClient = appsScriptClient,
+): Connector {
+  let configured: { call: Call; webUrl: string } | undefined;
+  return {
+    ...defineConnector({
+      ...META,
+      tools: buildTools(() => {
+        if (!configured) throw new HubError('UPSTREAM_FAILED');
+        return configured;
+      }),
+    }),
+    configure(env) {
+      configured = undefined;
+      const settings = readTalentHubSettings(env);
+      const client = makeClient({
+        deploymentId: settings.TALENTHUB_DEPLOYMENT_ID,
+        clientId: settings.GOOGLE_OAUTH_CLIENT_ID,
+        clientSecret: settings.GOOGLE_OAUTH_CLIENT_SECRET,
+        refreshToken: settings.GOOGLE_OAUTH_REFRESH_TOKEN,
+        devMode: settings.TALENTHUB_DEV_MODE === 'true',
+        timeoutMs: settings.TALENTHUB_TIMEOUT_MS,
+      });
+      configured = {
+        call: talentHubCaller({ client, webUrl: settings.TALENTHUB_WEB_URL, cacheMs: settings.TALENTHUB_CACHE_SECONDS * 1000 }),
+        webUrl: settings.TALENTHUB_WEB_URL,
+      };
+    },
+  };
+}
 
 /** The registered connector: configured from the environment when the hub starts. */
-export const talenthubConnector: Connector = {
-  ...defineConnector({
-    ...META,
-    tools: buildTools(() => {
-      if (!configured) throw new HubError('UPSTREAM_FAILED');
-      return configured;
-    }),
-  }),
-  configure(env) {
-    const settings = readTalentHubSettings(env);
-    const client = appsScriptClient({
-      deploymentId: settings.TALENTHUB_DEPLOYMENT_ID,
-      clientId: settings.GOOGLE_OAUTH_CLIENT_ID,
-      clientSecret: settings.GOOGLE_OAUTH_CLIENT_SECRET,
-      refreshToken: settings.GOOGLE_OAUTH_REFRESH_TOKEN,
-      devMode: settings.TALENTHUB_DEV_MODE === 'true',
-      timeoutMs: settings.TALENTHUB_TIMEOUT_MS,
-    });
-    configured = {
-      call: talentHubCaller({ client, webUrl: settings.TALENTHUB_WEB_URL, cacheMs: settings.TALENTHUB_CACHE_SECONDS * 1000 }),
-      webUrl: settings.TALENTHUB_WEB_URL,
-    };
-  },
-};
+export const talenthubConnector: Connector = configurableTalentHubConnector();

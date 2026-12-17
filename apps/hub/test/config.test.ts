@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config';
 
 const KEY = 'k'.repeat(32);
+const BASE = { HUB_SHARED_KEY: KEY, HUB_CONNECTORS: 'example' };
 
 describe('loadConfig', () => {
   it('applies the defaults', () => {
-    const config = loadConfig({ HUB_SHARED_KEY: KEY });
+    const config = loadConfig(BASE);
     expect(config).toEqual({
       PORT: 8080,
       HUB_SHARED_KEY: KEY,
       HUB_ALLOWED_EMAIL_DOMAIN: 'sapp.edu.vn',
-      HUB_CONNECTORS: [],
+      HUB_CONNECTORS: ['example'],
       HUB_MAX_CONCURRENT: 20,
       HUB_BODY_LIMIT: '1mb',
     });
@@ -21,6 +22,16 @@ describe('loadConfig', () => {
       'example',
       'talenthub',
     ]);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['only commas and spaces', ' , ,'],
+  ])('refuses HUB_CONNECTORS that is %s, instead of serving every connector', (_label, value) => {
+    expect(() => loadConfig({ HUB_SHARED_KEY: KEY, HUB_CONNECTORS: value })).toThrow(
+      'HUB_CONNECTORS: HUB_CONNECTORS is required: the comma-separated connector ids to serve.',
+    );
   });
 
   it('refuses to start without a shared key', () => {
@@ -34,17 +45,17 @@ describe('loadConfig', () => {
   });
 
   it('refuses a port that is not a number', () => {
-    expect(() => loadConfig({ HUB_SHARED_KEY: KEY, PORT: 'eighty' })).toThrow('- PORT:');
+    expect(() => loadConfig({ ...BASE, PORT: 'eighty' })).toThrow('- PORT:');
   });
 });
 
 describe('HUB_BODY_LIMIT', () => {
   it('accepts a size in kb or mb', () => {
-    expect(loadConfig({ HUB_SHARED_KEY: KEY, HUB_BODY_LIMIT: '512kb' }).HUB_BODY_LIMIT).toBe('512kb');
+    expect(loadConfig({ ...BASE, HUB_BODY_LIMIT: '512kb' }).HUB_BODY_LIMIT).toBe('512kb');
   });
 
   it.each(['1m', '1', '0mb', 'abc', '-1mb'])('refuses %j, which would make every request fail or mean something else', (value) => {
-    expect(() => loadConfig({ HUB_SHARED_KEY: KEY, HUB_BODY_LIMIT: value })).toThrow(
+    expect(() => loadConfig({ ...BASE, HUB_BODY_LIMIT: value })).toThrow(
       'HUB_BODY_LIMIT: HUB_BODY_LIMIT must be a size in kb or mb, like 512kb or 1mb.',
     );
   });

@@ -35,7 +35,7 @@ Requires Node.js 22 or later and pnpm.
 ```bash
 pnpm install
 cp deploy/.env.example deploy/.env       # set HUB_SHARED_KEY (16+ characters)
-HUB_SHARED_KEY=... pnpm dev              # http://localhost:8080
+HUB_SHARED_KEY=... HUB_CONNECTORS=example pnpm dev   # http://localhost:8080
 docker compose -f deploy/compose.yaml up --build
 ```
 
@@ -43,7 +43,7 @@ docker compose -f deploy/compose.yaml up --build
 |---|---|---|
 | `HUB_SHARED_KEY` | required | Secret the client sends in `X-Hub-Key`, at least 16 characters |
 | `HUB_ALLOWED_EMAIL_DOMAIN` | `sapp.edu.vn` | Only emails of this exact domain are accepted |
-| `HUB_CONNECTORS` | all | Comma-separated ids to serve; an unknown id, or an enabled connector without its settings, stops the hub at start |
+| `HUB_CONNECTORS` | required | Comma-separated ids to serve, like `example,talenthub`; an unknown id, or a listed connector without its settings, stops the hub at start |
 | `HUB_MAX_CONCURRENT` | `20` | Tool calls running at once before new ones are refused |
 | `HUB_BODY_LIMIT` | `1mb` | Largest request body |
 | `PORT` | `8080` | Listening port |
