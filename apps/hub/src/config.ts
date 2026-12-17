@@ -17,7 +17,11 @@ const schema = z.object({
         .filter(Boolean),
     ),
   HUB_MAX_CONCURRENT: z.coerce.number().int().min(1).default(20),
-  HUB_BODY_LIMIT: z.string().default('1mb'),
+  HUB_BODY_LIMIT: z
+    .string()
+    .trim()
+    .regex(/^[1-9]\d*(kb|mb)$/i, 'HUB_BODY_LIMIT must be a size in kb or mb, like 512kb or 1mb.')
+    .default('1mb'),
 });
 
 export type HubConfig = z.output<typeof schema>;

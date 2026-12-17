@@ -41,6 +41,12 @@ jobs:
             -H 'x-hub-key: ci-shared-key-0123456789' -H 'x-user-email: ci@sapp.edu.vn' \
             -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
             | grep -q '"name":"sapp-mcp-hub/example"'
+          curl -fsS -X POST http://127.0.0.1:8080/mcp/example \
+            -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+            -H 'x-hub-key: ci-shared-key-0123456789' -H 'x-user-email: ci@sapp.edu.vn' \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"example_ping","arguments":{}}}' \
+            | grep -q 'pong from example for ci@sapp.edu.vn'
+          docker compose -f deploy/compose.yaml logs hub | grep -q '"kind":"tool_call".*"outcome":"ok"'
       - name: Logs
         if: always()
         run: docker compose -f deploy/compose.yaml logs

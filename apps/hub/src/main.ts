@@ -16,11 +16,19 @@ function start(): void {
     version: VERSION,
     bodyLimit: config.HUB_BODY_LIMIT,
   });
-  app.listen(config.PORT, () => {
+  const server = app.listen(config.PORT, (error?: Error) => {
+    if (error) {
+      console.error(`Cannot listen on port ${config.PORT}: ${error.message}`);
+      process.exit(1);
+    }
     console.log(
       JSON.stringify({ kind: 'started', port: config.PORT, connectors: enabled.map((connector) => connector.id) }),
     );
   });
+  // Stop accepting requests and let running ones finish, so `docker stop` ends cleanly.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => server.close(() => process.exit(0)));
+  }
 }
 
 try {

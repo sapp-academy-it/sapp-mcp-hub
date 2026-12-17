@@ -57,7 +57,11 @@ export function createHubApp(options: HubOptions): Express {
     },
     express.json({ limit: options.bodyLimit ?? '1mb' }),
     async (req, res) => {
-      const server = createConnectorServer(res.locals.connector as Connector, res.locals.identity, options);
+      const { server, auditRefusedCalls } = createConnectorServer(
+        res.locals.connector as Connector,
+        res.locals.identity,
+        options,
+      );
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on('close', () => {
         void transport.close();
@@ -65,6 +69,7 @@ export function createHubApp(options: HubOptions): Express {
       });
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
+      auditRefusedCalls(req.body);
     },
   );
 
@@ -73,11 +78,15 @@ export function createHubApp(options: HubOptions): Express {
   });
 
   const onError: ErrorRequestHandler = (err, _req, res, _next) => {
-    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
     if (res.headersSent) return;
-    res
-      .status(status)
-      .json(jsonError(status === 500 ? 'INTERNAL' : 'BAD_REQUEST', status === 500 ? 'Internal error.' : 'Bad request.'));
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+    if (status === 413) {
+      res.status(413).json(jsonError('PAYLOAD_TOO_LARGE', 'Request body too large.'));
+    } else if (status === 500) {
+      res.status(500).json(jsonError('INTERNAL', 'Internal error.'));
+    } else {
+      res.status(status).json(jsonError('BAD_REQUEST', 'Bad request.'));
+    }
   };
   app.use(onError);
 

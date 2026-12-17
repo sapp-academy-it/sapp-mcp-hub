@@ -19,6 +19,9 @@ import { createHubApp } from '../src/app';
 const KEY = 'test-shared-key-0123456789';
 const EMAIL = 'ta.lead@sapp.edu.vn';
 
+// Released by the concurrency test, so the slow tool holds its slot exactly as long as the test needs.
+let releaseSlow: () => void = () => {};
+
 // A connector whose tools fail on purpose, to check what reaches the client and the audit log.
 const faultyConnector = defineConnector({
   id: 'faulty',
@@ -45,7 +48,7 @@ const faultyConnector = defineConnector({
       name: 'faulty_slow',
       description: 'Waits until released.',
       inputSchema: z.object({}),
-      handler: () => new Promise((resolve) => setTimeout(() => resolve({ text: 'done' }), 300)),
+      handler: () => new Promise((resolve) => (releaseSlow = () => resolve({ text: 'done' }))),
     }),
   ],
 });
@@ -58,18 +61,19 @@ afterEach(() => {
 
 async function startHub(options: { connectors?: Connector[]; maxConcurrent?: number } = {}) {
   const audit: AuditEntry[] = [];
+  const limiter = concurrencyLimiter(options.maxConcurrent ?? 10);
   const app = createHubApp({
     connectors: options.connectors ?? [exampleConnector, faultyConnector],
     identity: headerIdentity({ sharedKey: KEY, allowedDomain: 'sapp.edu.vn' }),
     audit: { record: (entry) => audit.push(entry) },
-    limiter: concurrencyLimiter(options.maxConcurrent ?? 10),
+    limiter,
     version: 'test',
   });
   server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, () => resolve(s));
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { base, audit };
+  return { base, audit, limiter };
 }
 
 async function connect(base: string, path: string, headers: Record<string, string> = { 'x-hub-key': KEY, 'x-user-email': EMAIL }) {
@@ -155,6 +159,7 @@ describe('MCP endpoint', () => {
     const huge = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(2 * 1024 * 1024) } });
     const res = await post(base, '/mcp/example', { 'x-hub-key': KEY, 'x-user-email': EMAIL }, huge);
     expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body too large.' } });
   });
 
   it.each(['GET', 'DELETE'])('answers 405 to %s', async (method) => {
@@ -208,17 +213,32 @@ describe('audit and errors', () => {
   });
 
   it('refuses a call over the concurrency cap with OVERLOADED instead of hanging', async () => {
-    const { base, audit } = await startHub({ maxConcurrent: 1 });
+    const { base, audit, limiter } = await startHub({ maxConcurrent: 1 });
     const first = await connect(base, '/mcp/faulty');
     const second = await connect(base, '/mcp/faulty');
     const slow = first.callTool({ name: 'faulty_slow', arguments: {} });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect.poll(() => limiter.active).toBe(1);
     const refused = await second.callTool({ name: 'faulty_slow', arguments: {} });
     expect(refused.isError).toBe(true);
     expect(refused.content).toEqual([{ type: 'text', text: 'Hệ thống đang bận, vui lòng thử lại sau ít phút.' }]);
+    releaseSlow();
     expect((await slow).isError).toBeFalsy();
     await first.close();
     await second.close();
     expect(audit.map((entry) => entry.outcome).sort()).toEqual(['OVERLOADED', 'ok']);
+  });
+
+  it.each([
+    ['arguments of the wrong type', 'example_ping', { message: 12345678 }, 'example_ping'],
+    ['a tool that does not exist', 'example_nope', {}, 'example_nope'],
+    ['a tool name with characters a tool never has', 'bad name 0901234567', {}, '<invalid>'],
+  ])('writes one REFUSED audit line for a call the SDK refuses: %s', async (_label, name, args, logged) => {
+    const { base, audit } = await startHub();
+    const client = await connect(base, '/mcp/example');
+    const result = await client.callTool({ name, arguments: args }).catch((err: Error) => ({ isError: true, err }));
+    await client.close();
+    expect(result.isError).toBe(true);
+    expect(audit).toEqual([expect.objectContaining({ user: EMAIL, connector: 'example', tool: logged, outcome: 'REFUSED' })]);
+    expect(JSON.stringify(audit)).not.toContain('0901234567');
   });
 });

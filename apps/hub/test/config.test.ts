@@ -37,3 +37,15 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ HUB_SHARED_KEY: KEY, PORT: 'eighty' })).toThrow('- PORT:');
   });
 });
+
+describe('HUB_BODY_LIMIT', () => {
+  it('accepts a size in kb or mb', () => {
+    expect(loadConfig({ HUB_SHARED_KEY: KEY, HUB_BODY_LIMIT: '512kb' }).HUB_BODY_LIMIT).toBe('512kb');
+  });
+
+  it.each(['1m', '1', '0mb', 'abc', '-1mb'])('refuses %j, which would make every request fail or mean something else', (value) => {
+    expect(() => loadConfig({ HUB_SHARED_KEY: KEY, HUB_BODY_LIMIT: value })).toThrow(
+      'HUB_BODY_LIMIT: HUB_BODY_LIMIT must be a size in kb or mb, like 512kb or 1mb.',
+    );
+  });
+});

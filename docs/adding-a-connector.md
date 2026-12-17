@@ -10,7 +10,9 @@ A connector exposes one department app to SAPP Copilot. The hub serves it at `/m
 - **The caller's identity comes from `context.identity`, never from a tool argument.** A tool never takes an email or a
   user id as input: the model fills tool arguments and could name someone else.
 - **Errors meant for the user are `HubError`s** (`NO_PERMISSION`, `NOT_FOUND`, `INVALID_INPUT`, `UPSTREAM_FAILED`,
-  `OVERLOADED`). Any other error is shown as a generic message and its text is dropped.
+  `OVERLOADED`). Any other error is shown as a generic message and its text is dropped. A `HubError` message reaches
+  the user as written: never pass an upstream error's text into it (`new HubError('UPSTREAM_FAILED', err.message)`), and
+  never put a tool argument into a zod `.refine()` message or a custom `describe` text the model echoes.
 - **Return only what the question needs.** Everything a tool returns reaches the model provider. Leave out personal data
   (phone numbers, emails, CV content) unless the department has agreed to share it.
 - **Tool names start with the connector id**, `<id>_<verb>` with hyphens in the id written as underscores

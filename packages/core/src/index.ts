@@ -21,4 +21,4 @@ export {
   type IdentityResolver,
 } from './identity';
 export { concurrencyLimiter, ttlCache, type Limiter, type TtlCache } from './limits';
-export { createConnectorServer, runTool, type ServerDependencies } from './server';
+export { createConnectorServer, runTool, type ConnectorServer, type ServerDependencies } from './server';

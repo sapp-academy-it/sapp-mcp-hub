@@ -10,10 +10,10 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm build
 
 FROM node:24-alpine
-ENV NODE_ENV=production
+ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY --from=build /repo/apps/hub/dist ./
 USER node
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:${PORT:-8080}/healthz || exit 1
+HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
 CMD ["node", "--enable-source-maps", "main.js"]
