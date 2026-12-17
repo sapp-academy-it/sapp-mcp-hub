@@ -12,6 +12,16 @@ describe('defineConnector', () => {
     expect(() => defineConnector(connector(id))).toThrow(`Connector id "${id}" must match`);
   });
 
+  it.each(['hr|x', '<unknown>', 'HR_x', 'hr x', 'hr-x', 'x'])('refuses the tool name %j, which could make audit lines ambiguous', (name) => {
+    expect(() => defineConnector({ ...connector('hr'), tools: [tool(name)] })).toThrow(
+      `Tool name "${name}" in connector "hr" must match`,
+    );
+  });
+
+  it('accepts a tool name of lower case letters, digits and underscores', () => {
+    expect(defineConnector({ ...connector('hr'), tools: [tool('hr_list_jobs2')] }).tools).toHaveLength(1);
+  });
+
   it('refuses two tools with the same name', () => {
     expect(() => defineConnector({ ...connector('hr'), tools: [tool('hr_x'), tool('hr_x')] })).toThrow(
       'Connector "hr" defines tool "hr_x" twice.',

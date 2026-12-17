@@ -34,6 +34,7 @@ export interface Connector {
 }
 
 export const CONNECTOR_ID_PATTERN = /^[a-z][a-z0-9-]{1,39}$/;
+export const TOOL_NAME_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 
 export function defineTool<S extends z.ZodObject>(tool: ToolDefinition<S>): ToolDefinition {
   return tool as unknown as ToolDefinition;
@@ -45,6 +46,9 @@ export function defineConnector(connector: Connector): Connector {
   }
   const names = new Set<string>();
   for (const tool of connector.tools) {
+    if (!TOOL_NAME_PATTERN.test(tool.name)) {
+      throw new Error(`Tool name "${tool.name}" in connector "${connector.id}" must match ${TOOL_NAME_PATTERN}.`);
+    }
     if (names.has(tool.name)) throw new Error(`Connector "${connector.id}" defines tool "${tool.name}" twice.`);
     names.add(tool.name);
   }
