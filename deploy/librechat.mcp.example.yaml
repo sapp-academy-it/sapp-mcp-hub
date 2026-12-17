@@ -7,3 +7,9 @@ mcpServers:
     headers:
       X-Hub-Key: "${HUB_SHARED_KEY}"
       X-User-Email: "{{LIBRECHAT_USER_EMAIL}}"
+  sapp-talenthub:
+    type: streamable-http
+    url: https://mcp-hub.example.internal/mcp/talenthub
+    headers:
+      X-Hub-Key: "${HUB_SHARED_KEY}"
+      X-User-Email: "{{LIBRECHAT_USER_EMAIL}}"

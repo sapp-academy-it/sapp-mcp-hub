@@ -7,15 +7,16 @@ const schema = z.object({
     .string({ error: 'HUB_SHARED_KEY is required.' })
     .min(MIN_SHARED_KEY_LENGTH, `HUB_SHARED_KEY must be at least ${MIN_SHARED_KEY_LENGTH} characters.`),
   HUB_ALLOWED_EMAIL_DOMAIN: z.string().trim().min(1).default('sapp.edu.vn'),
+  // An explicit list: "all" would silently grow, and a new connector with settings would stop a running hub.
   HUB_CONNECTORS: z
-    .string()
-    .optional()
+    .string({ error: 'HUB_CONNECTORS is required: the comma-separated connector ids to serve.' })
     .transform((value) =>
-      (value ?? '')
+      value
         .split(',')
         .map((id) => id.trim())
         .filter(Boolean),
-    ),
+    )
+    .refine((ids) => ids.length > 0, 'HUB_CONNECTORS is required: the comma-separated connector ids to serve.'),
   HUB_MAX_CONCURRENT: z.coerce.number().int().min(1).default(20),
   HUB_BODY_LIMIT: z
     .string()
