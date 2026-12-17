@@ -62,7 +62,7 @@ packages/
   google/                   # client Apps Script API: lấy token tài khoản hệ thống, gọi scripts.run, đổi lỗi
   ui-kit/                   # khung build thẻ MCP App thành một file HTML, style chung, cầu nối gọi tool
 connectors/
-  _template/                # mẫu để chép khi thêm phòng ban mới
+  example/                  # connector mẫu, chép khi thêm phòng ban mới
   talenthub/
     contract.ts             # hợp đồng các hàm mcp_* (zod): tham số, kết quả, lỗi
     adapter.ts              # gọi mcp_* qua packages/google
@@ -76,7 +76,7 @@ deploy/
   .env.example              # tên biến, không có giá trị thật
   librechat.mcp.example.yaml  # đoạn cấu hình mẫu cho LibreChat
 docs/
-  them-connector.md         # cách thêm connector cho phòng ban mới
+  adding-a-connector.md         # cách thêm connector cho phòng ban mới
 kb/                         # intent, specs, plans, decisions, current-state
 ```
 
@@ -105,12 +105,12 @@ Mọi thứ tool trả về đều đi tới nhà cung cấp mô hình mà Libre
 | # | Việc | Kết quả nghiệm thu | Phụ thuộc |
 |---|---|---|---|
 | P0 | **Kiểm tiền đề**, không code | Có câu trả lời cho các điểm mở 1–5 ở mục 9 | — |
-| P1 | **Khung repo**: pnpm workspaces, `apps/hub`, `packages/core` (identity bằng header, audit, errors), connector mẫu với tool `ping`, Dockerfile, compose, lint + test chạy trên CI | `docker compose up`; MCP Inspector gọi `/mcp/_template` tool `ping` ra kết quả; gọi thiếu khóa chung bị từ chối; test xanh | P0 (điểm 3) |
+| P1 | **Khung repo**: pnpm workspaces, `apps/hub`, `packages/core` (identity bằng header, audit, errors), connector mẫu với tool `ping`, Dockerfile, compose, lint + test chạy trên CI | `docker compose up`; MCP Inspector gọi `/mcp/example` tool `ping` ra kết quả; gọi thiếu khóa chung bị từ chối; test xanh | P0 (điểm 3) |
 | P2 | **Connector TalentHub, đọc, với adapter giả**: `contract.ts` cho các hàm `mcp_*` đọc, 4 tool đọc (mục 8), test trên adapter giả | Test: mỗi tool gọi đúng hàm `mcp_*`, truyền email từ danh tính chứ không từ tham số; lỗi `KHONG_CO_QUYEN` từ adapter thành thông báo rõ cho người dùng | P1 |
 | P3 | **Adapter Apps Script thật**: `packages/google` (token tài khoản hệ thống, `scripts.run`, đổi lỗi, giới hạn đồng thời, lưu tạm) | Gọi được một hàm `mcp_*` đọc trên **bản sao** dự án TalentHub + bản sao Sheet; đo và ghi thời gian mỗi lần gọi | P2; phía TalentHub có `mcp_*` đọc + deploy API executable (mục 10) |
 | P4 | **Lên VM và gắn vào LibreChat** | Trong Copilot, hỏi "tin nào sắp quá hạn" ra đúng theo quyền người hỏi (thử 4 vai trò: quản trị, TA, HM, không vai trò) | P3; điểm mở 2, 3, 5 |
 | P5 | **Thẻ MCP App** tổng quan tin tuyển dụng, có nút "Mở trong TalentHub" | Thẻ hiện trong khung chat; bấm nút mở đúng web | P4; điểm mở 1 |
-| P6 | **Khuôn connector cho phòng ban mới**: hoàn thiện `connectors/_template`, `docs/them-connector.md` | Một người làm theo tài liệu tạo được connector mới chạy `ping` mà không sửa `apps/hub` hay `packages/` | P1 (làm được song song P2–P5) |
+| P6 | **Khuôn connector cho phòng ban mới**: hoàn thiện `connectors/example`, `docs/adding-a-connector.md` | Một người làm theo tài liệu tạo được connector mới chạy `ping` mà không sửa `apps/hub` hay `packages/` | P1 (làm được song song P2–P5) |
 
 Chưa làm trong kế hoạch này (sẽ có kế hoạch riêng): tool ghi của TalentHub (giai đoạn 2 của báo cáo), xác thực OIDC,
 connector phòng ban thứ hai.

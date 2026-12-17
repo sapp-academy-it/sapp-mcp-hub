@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+  - connectors/*
+onlyBuiltDependencies:
+  - esbuild

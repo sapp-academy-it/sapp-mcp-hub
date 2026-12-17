@@ -1,0 +1,24 @@
+export { jsonAuditLog, type AuditEntry, type AuditLog } from './audit';
+export {
+  CONNECTOR_ID_PATTERN,
+  defineConnector,
+  defineTool,
+  selectConnectors,
+  type Connector,
+  type ToolContext,
+  type ToolDefinition,
+  type ToolResult,
+} from './connector';
+export { describeError, ERROR_CODES, HubError, type ErrorCode, type ErrorOutcome } from './errors';
+export {
+  DEFAULT_EMAIL_HEADER,
+  DEFAULT_KEY_HEADER,
+  headerIdentity,
+  MIN_SHARED_KEY_LENGTH,
+  type HeaderBag,
+  type HeaderIdentityOptions,
+  type Identity,
+  type IdentityResolver,
+} from './identity';
+export { concurrencyLimiter, ttlCache, type Limiter, type TtlCache } from './limits';
+export { createConnectorServer, runTool, type ServerDependencies } from './server';

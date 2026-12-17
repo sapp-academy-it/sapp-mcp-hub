@@ -1,0 +1,10 @@
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: sapp-mcp-hub:local
+    env_file: .env
+    ports:
+      - "${HUB_PUBLISH_PORT:-8080}:8080"
+    restart: unless-stopped

@@ -24,7 +24,7 @@ Intent: kb/intent/2026-12-17-hub-scaffold.md
 
 ## Acceptance criteria
 
-1. When a client sends an MCP `initialize`, `tools/list` and `tools/call ping` to `/mcp/example` with a valid key and email, then it gets the example connector's tools and `ping` answers with the caller's email and the connector id. → AC1
+1. When a client sends an MCP `initialize`, `tools/list` and `tools/call example_ping` to `/mcp/example` with a valid key and email, then it gets the example connector's tools and `example_ping` answers with the caller's email and the connector id. → AC1
 2. When the path names a connector that is not registered or not enabled, then the hub answers 404 with a JSON error and runs no connector code. → AC1
 3. When `/healthz` is called, then it answers 200 with the list of enabled connector ids, without needing a key. → AC5
 4. When the shared key is missing, wrong, or of a different length, then the hub answers 401 and no tool runs. → AC2
@@ -49,6 +49,6 @@ Intent: kb/intent/2026-12-17-hub-scaffold.md
 
 ## To clarify
 
-- The example connector is named `example` (served at `/mcp/example`) rather than `_template` as the plan wrote, because an underscore id looks private in URLs and LibreChat config. Recommendation: `example`, and the plan's P6 row reads it so.
+- Decided: the example connector is `example` (served at `/mcp/example`), and tool names carry the connector id as prefix (`example_ping`) so they stay unique when a client loads several connectors.
 - The user email header name is `X-User-Email` and the key header `X-Hub-Key`, set in LibreChat with `{{LIBRECHAT_USER_EMAIL}}`; whether the fork fills that placeholder is still open point 2 of the plan. Recommendation: build on headers now, since `packages/core` keeps identity behind one interface that OIDC can replace.
 - The allowed email domain defaults to `sapp.edu.vn` and is configurable. Recommendation: keep it configurable for test environments.

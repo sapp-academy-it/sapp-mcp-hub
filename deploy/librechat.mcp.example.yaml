@@ -1,0 +1,9 @@
+# Example entry for librechat.yaml: one MCP server per connector.
+# HUB_SHARED_KEY is read from LibreChat's environment; {{LIBRECHAT_USER_EMAIL}} is filled per user by LibreChat.
+mcpServers:
+  sapp-example:
+    type: streamable-http
+    url: https://mcp-hub.example.internal/mcp/example
+    headers:
+      X-Hub-Key: "${HUB_SHARED_KEY}"
+      X-User-Email: "{{LIBRECHAT_USER_EMAIL}}"

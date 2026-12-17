@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  container:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the hub container
+        run: |
+          printf 'HUB_SHARED_KEY=ci-shared-key-0123456789\nHUB_PUBLISH_PORT=8080\n' > deploy/.env
+          docker compose -f deploy/compose.yaml up -d --build --wait
+      - name: Smoke test
+        run: |
+          curl -fsS http://127.0.0.1:8080/healthz | tee /dev/stderr | grep -q '"connectors":\["example"\]'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/mcp/example -H 'content-type: application/json' -d '{}')" = 401
+          curl -fsS -X POST http://127.0.0.1:8080/mcp/example \
+            -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+            -H 'x-hub-key: ci-shared-key-0123456789' -H 'x-user-email: ci@sapp.edu.vn' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
+            | grep -q '"name":"sapp-mcp-hub/example"'
+      - name: Logs
+        if: always()
+        run: docker compose -f deploy/compose.yaml logs
