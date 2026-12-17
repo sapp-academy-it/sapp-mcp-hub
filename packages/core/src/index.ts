@@ -1,11 +1,13 @@
 export { jsonAuditLog, type AuditEntry, type AuditLog } from './audit';
 export {
+  configureConnectors,
   CONNECTOR_ID_PATTERN,
   TOOL_NAME_PATTERN,
   defineConnector,
   defineTool,
   selectConnectors,
   type Connector,
+  type Environment,
   type ToolContext,
   type ToolDefinition,
   type ToolResult,

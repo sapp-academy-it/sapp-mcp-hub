@@ -25,12 +25,32 @@ export interface ToolDefinition<S extends z.ZodObject = z.ZodObject> {
   handler(args: z.output<S>, context: ToolContext): Promise<ToolResult>;
 }
 
+export type Environment = Record<string, string | undefined>;
+
 export interface Connector {
   /** Lower case letters, digits and hyphens; the hub serves the connector at /mcp/<id>. */
   id: string;
   title: string;
   description: string;
   tools: ToolDefinition[];
+  /**
+   * Reads the connector's own settings when the hub starts, only if the connector is enabled.
+   * Throws a message naming every missing or invalid variable; the hub then refuses to start.
+   */
+  configure?(env: Environment): void;
+}
+
+/** Configures every enabled connector; throws one message listing each connector that failed. */
+export function configureConnectors(connectors: readonly Connector[], env: Environment): void {
+  const problems: string[] = [];
+  for (const connector of connectors) {
+    try {
+      connector.configure?.(env);
+    } catch (err) {
+      problems.push(`- ${connector.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (problems.length > 0) throw new Error(`Connector settings are invalid:\n${problems.join('\n')}`);
 }
 
 export const CONNECTOR_ID_PATTERN = /^[a-z][a-z0-9-]{1,39}$/;

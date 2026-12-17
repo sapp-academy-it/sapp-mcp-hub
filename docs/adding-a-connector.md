@@ -25,13 +25,16 @@ A connector exposes one department app to SAPP Copilot. The hub serves it at `/m
 3. In `connectors/<id>/src/index.ts`, set `id`, `title`, `description` and write the tools with `defineTool`: a zod
    `inputSchema`, a `description` the model reads to decide when to call it, `readOnly: true` for read tools, and a
    `handler(args, context)` that returns `{ text, data? }`.
-4. Register it in `connectors/registry`: add `"@sapp-mcp-hub/connector-<id>": "workspace:*"` to its `package.json`
+4. If the connector needs settings (an address, a credential), give it `configure(env)`: read the variables there,
+   and throw a message naming the missing or invalid ones, never their values. The hub calls it at start only when the
+   connector is enabled, and refuses to start if it throws. `connectors/talenthub` shows the pattern.
+5. Register it in `connectors/registry`: add `"@sapp-mcp-hub/connector-<id>": "workspace:*"` to its `package.json`
    dependencies and the connector to the `connectors` list in `src/index.ts`.
-5. Run `pnpm install`, then `pnpm typecheck && pnpm lint && pnpm test`. The registry test fails on a duplicate id or a
+6. Run `pnpm install`, then `pnpm typecheck && pnpm lint && pnpm test`. The registry test fails on a duplicate id or a
    tool name without the connector prefix.
-6. Write tests next to the connector (`connectors/<id>/test/`) against a fake of the department app: what each tool
+7. Write tests next to the connector (`connectors/<id>/test/`) against a fake of the department app: what each tool
    returns, and what it does when the app refuses or fails.
-7. Add a `README.md` to the connector: its tools, the app it calls, the environment variables it needs, and the contact
+8. Add a `README.md` to the connector: its tools, the app it calls, the environment variables it needs, and the contact
    on the department side.
 
 ## Trying it

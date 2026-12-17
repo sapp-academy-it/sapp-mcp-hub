@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@sapp-mcp-hub/connector-example": "workspace:*",
-    "@sapp-mcp-hub/core": "workspace:*"
+    "@sapp-mcp-hub/core": "workspace:*",
+    "@sapp-mcp-hub/connector-talenthub": "workspace:*"
   }
 }

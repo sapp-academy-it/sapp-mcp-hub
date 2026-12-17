@@ -1,0 +1,14 @@
+{
+  "name": "@sapp-mcp-hub/connector-talenthub",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@sapp-mcp-hub/core": "workspace:*",
+    "@sapp-mcp-hub/google": "workspace:*",
+    "zod": "^4.0.0"
+  }
+}

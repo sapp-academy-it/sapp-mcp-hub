@@ -11,7 +11,9 @@ identity, the MCP protocol, audit logging and load limits. Business rules and pe
 |---|---|
 | `apps/hub` | The HTTP process: one stateless MCP endpoint per connector, `/healthz` |
 | `packages/core` | Shared by every connector: identity, error codes, audit log, limits, the connector contract |
+| `packages/google` | Client of the Google Apps Script API: OAuth token refresh, `scripts.run`, time limit |
 | `connectors/example` | A working connector with one tool, `example_ping`; the template for new connectors |
+| `connectors/talenthub` | Recruiting data from TalentHub, read only ([README](connectors/talenthub/README.md)) |
 | `connectors/registry` | The list of connectors the hub can serve |
 | `deploy` | Dockerfile, compose file, `.env.example`, an example LibreChat entry |
 | `docs` | [Adding a connector](docs/adding-a-connector.md) |
@@ -41,7 +43,7 @@ docker compose -f deploy/compose.yaml up --build
 |---|---|---|
 | `HUB_SHARED_KEY` | required | Secret the client sends in `X-Hub-Key`, at least 16 characters |
 | `HUB_ALLOWED_EMAIL_DOMAIN` | `sapp.edu.vn` | Only emails of this exact domain are accepted |
-| `HUB_CONNECTORS` | all | Comma-separated ids to serve; an unknown id stops the hub at start |
+| `HUB_CONNECTORS` | all | Comma-separated ids to serve; an unknown id, or an enabled connector without its settings, stops the hub at start |
 | `HUB_MAX_CONCURRENT` | `20` | Tool calls running at once before new ones are refused |
 | `HUB_BODY_LIMIT` | `1mb` | Largest request body |
 | `PORT` | `8080` | Listening port |
