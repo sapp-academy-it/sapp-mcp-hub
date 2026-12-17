@@ -4,7 +4,7 @@ description: "Scaffold sapp-mcp-hub: hub server, shared core, connector template
 type: task
 focus: P1
 jira: SAPP-31200
-plan: kb/plans/2026-12-17-mcp-hub-khung-va-talenthub.md#P1
+spec: kb/specs/2026-12-17-hub-scaffold.md
 ---
 
 # Scaffold the MCP hub and its connector template
