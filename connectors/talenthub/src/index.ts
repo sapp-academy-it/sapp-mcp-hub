@@ -43,6 +43,8 @@ export function talentHubCaller(deps: TalentHubDependencies): Call {
       const hit = cache.get(key);
       if (hit !== undefined) return hit as FunctionData<typeof fn>;
     }
+    // The contract's own limits are checked here too, so a tool whose schema drifts from it cannot send what TalentHub refuses.
+    if (!functions[fn].args.safeParse(args).success) throw new HubError('INVALID_INPUT');
     const request: ContractRequest<typeof args> = { version: CONTRACT_VERSION, caller, args };
     const answer = envelopeSchema(functions[fn].data).safeParse(await deps.client.run(fn, [request]));
     if (!answer.success) throw new HubError('UPSTREAM_FAILED');
@@ -138,7 +140,8 @@ export function createTalentHubConnector(deps: TalentHubDependencies): Connector
 }
 
 // An empty variable counts as not set, so a blank line in .env takes the default instead of 0.
-const optional = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === '' ? undefined : v), schema);
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), schema);
 
 const settingsSchema = z.object({
   TALENTHUB_DEPLOYMENT_ID: z.string().trim().min(1),

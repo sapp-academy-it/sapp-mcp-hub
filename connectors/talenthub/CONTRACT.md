@@ -56,6 +56,9 @@ user as "the source system is failing". Messages are not read: the hub shows its
 | `dueOn` | `"yyyy-mm-dd"` or `null` | `han_tuyen` |
 | `daysLeft` | integer or `null` | days from today (Asia/Ho_Chi_Minh) to `dueOn`, negative when past |
 
+Dates and times: build `yyyy-mm-dd` with `Utilities.formatDate(d, 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd')` and date-times
+with `d.toISOString()`. One value in another format makes the whole answer count as a failure, not only its row.
+
 ## Functions
 
 ### `mcp_listJobs`

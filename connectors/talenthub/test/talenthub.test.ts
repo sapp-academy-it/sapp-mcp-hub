@@ -134,6 +134,16 @@ describe('talenthub tools', () => {
   });
 });
 
+describe('contract limits at call time', () => {
+  it('refuses arguments outside the contract with INVALID_INPUT before calling TalentHub, even if a tool let them through', async () => {
+    const t = connector(() => ok({ jobs: [] }));
+    const tool = t.tool('talenthub_overdue_jobs');
+    const promise = tool.handler({ withinDays: 999 } as never, { identity: { email: 'a@sapp.edu.vn' }, connectorId: 'talenthub' });
+    await expect(promise).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(t.calls).toEqual([]);
+  });
+});
+
 describe('talenthub tool inputs', () => {
   const { tool } = connector(() => ok({ jobs: [] }));
 
@@ -193,6 +203,13 @@ describe('talenthub settings', () => {
     expect(readTalentHubSettings({ ...full, TALENTHUB_WEB_URL: '  https://x.example/exec ' }).TALENTHUB_WEB_URL).toBe(
       'https://x.example/exec',
     );
+  });
+
+  it('treats optional variables of spaces only as not set, instead of turning the cache off', () => {
+    expect(readTalentHubSettings({ ...full, TALENTHUB_CACHE_SECONDS: '  ', TALENTHUB_TIMEOUT_MS: ' ' })).toMatchObject({
+      TALENTHUB_CACHE_SECONDS: 30,
+      TALENTHUB_TIMEOUT_MS: 30000,
+    });
   });
 
   it('treats empty optional variables as not set, so the defaults apply', () => {
