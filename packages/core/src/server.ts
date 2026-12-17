@@ -60,22 +60,31 @@ export interface ConnectorServer {
   auditRefusedCalls(body: unknown): void;
 }
 
-const SAFE_TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+/** JSON-RPC ids 1 and "1" are different requests. */
+function idKey(id: RequestId): string {
+  return `${typeof id}:${id}`;
+}
 
-function toolCalls(body: unknown): { id: RequestId; name: string }[] {
+/**
+ * The tools/call requests of a body. The tool name is kept only when the connector has a tool of
+ * that name: a name the client invented may hold anything, and the audit log must not repeat it.
+ */
+function toolCalls(body: unknown, known: ReadonlySet<string>): { key: string; name: string }[] {
   const messages = Array.isArray(body) ? body : [body];
   return messages.flatMap((message) => {
     if (typeof message !== 'object' || message === null) return [];
     const { method, id, params } = message as { method?: unknown; id?: unknown; params?: { name?: unknown } };
     if (method !== 'tools/call' || (typeof id !== 'string' && typeof id !== 'number')) return [];
-    const name = typeof params?.name === 'string' && SAFE_TOOL_NAME.test(params.name) ? params.name : '<invalid>';
-    return [{ id, name }];
+    const name = typeof params?.name === 'string' && known.has(params.name) ? params.name : '<unknown>';
+    return [{ key: idKey(id), name }];
   });
 }
 
 export function createConnectorServer(connector: Connector, identity: Identity, deps: ServerDependencies): ConnectorServer {
   const started = performance.now();
-  const handled = new Set<RequestId>();
+  // How many calls reached a handler, per request id and tool; a batch may repeat an id.
+  const handled = new Map<string, number>();
+  const known = new Set(connector.tools.map((tool) => tool.name));
   const server = new McpServer({ name: `sapp-mcp-hub/${connector.id}`, title: connector.title, version: deps.version });
   for (const tool of connector.tools) {
     server.registerTool(
@@ -87,7 +96,8 @@ export function createConnectorServer(connector: Connector, identity: Identity, 
         annotations: tool.readOnly ? { readOnlyHint: true } : undefined,
       },
       (args: unknown, extra: { requestId: RequestId }) => {
-        handled.add(extra.requestId);
+        const key = `${idKey(extra.requestId)}|${tool.name}`;
+        handled.set(key, (handled.get(key) ?? 0) + 1);
         return runTool(connector, tool, args, identity, deps);
       },
     );
@@ -95,8 +105,14 @@ export function createConnectorServer(connector: Connector, identity: Identity, 
   return {
     server,
     auditRefusedCalls(body) {
-      for (const call of toolCalls(body)) {
-        if (handled.has(call.id)) continue;
+      const remaining = new Map(handled);
+      for (const call of toolCalls(body, known)) {
+        const key = `${call.key}|${call.name}`;
+        const count = remaining.get(key) ?? 0;
+        if (count > 0) {
+          remaining.set(key, count - 1);
+          continue;
+        }
         deps.audit.record({
           user: identity.email,
           connector: connector.id,

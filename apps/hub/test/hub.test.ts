@@ -217,11 +217,15 @@ describe('audit and errors', () => {
     const first = await connect(base, '/mcp/faulty');
     const second = await connect(base, '/mcp/faulty');
     const slow = first.callTool({ name: 'faulty_slow', arguments: {} });
-    await expect.poll(() => limiter.active).toBe(1);
-    const refused = await second.callTool({ name: 'faulty_slow', arguments: {} });
+    let refused;
+    try {
+      await expect.poll(() => limiter.active).toBe(1);
+      refused = await second.callTool({ name: 'faulty_slow', arguments: {} });
+    } finally {
+      releaseSlow();
+    }
     expect(refused.isError).toBe(true);
     expect(refused.content).toEqual([{ type: 'text', text: 'Hệ thống đang bận, vui lòng thử lại sau ít phút.' }]);
-    releaseSlow();
     expect((await slow).isError).toBeFalsy();
     await first.close();
     await second.close();
@@ -230,8 +234,9 @@ describe('audit and errors', () => {
 
   it.each([
     ['arguments of the wrong type', 'example_ping', { message: 12345678 }, 'example_ping'],
-    ['a tool that does not exist', 'example_nope', {}, 'example_nope'],
-    ['a tool name with characters a tool never has', 'bad name 0901234567', {}, '<invalid>'],
+    ['a tool that does not exist', 'example_nope', {}, '<unknown>'],
+    ['a tool name with characters a tool never has', 'bad name 0901234567', {}, '<unknown>'],
+    ['a made-up tool name that is a phone number', '0901234567', {}, '<unknown>'],
   ])('writes one REFUSED audit line for a call the SDK refuses: %s', async (_label, name, args, logged) => {
     const { base, audit } = await startHub();
     const client = await connect(base, '/mcp/example');
@@ -240,5 +245,16 @@ describe('audit and errors', () => {
     expect(result.isError).toBe(true);
     expect(audit).toEqual([expect.objectContaining({ user: EMAIL, connector: 'example', tool: logged, outcome: 'REFUSED' })]);
     expect(JSON.stringify(audit)).not.toContain('0901234567');
+  });
+
+  it('keeps a refused call in the audit log when a batch reuses the request id of a handled call', async () => {
+    const { base, audit } = await startHub();
+    const batch = JSON.stringify([
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'example_ping', arguments: {} } },
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'example_ping', arguments: { message: 42 } } },
+    ]);
+    const res = await post(base, '/mcp/example', { 'x-hub-key': KEY, 'x-user-email': EMAIL }, batch);
+    expect(res.status).toBe(200);
+    expect(audit.map((entry) => `${entry.tool}:${entry.outcome}`)).toEqual(['example_ping:ok', 'example_ping:REFUSED']);
   });
 });
