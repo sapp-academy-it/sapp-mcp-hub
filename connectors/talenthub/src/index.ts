@@ -13,6 +13,7 @@ import { z } from 'zod';
 import {
   CONTRACT_VERSION,
   envelopeSchema,
+  type FunctionName,
   functions,
   JOB_ID_PATTERN,
   type ContractRequest,
@@ -39,12 +40,19 @@ export interface TalentHubDependencies {
 
 const DEFAULT_APPS_CACHE_MS = 5 * 60 * 1000;
 
+/**
+ * Mini app calls are not kept by the read cache: the list and page have their own cache (apps.ts), and a data call
+ * must be refused as soon as TalentHub removes the caller's role.
+ */
+const NOT_CACHED: ReadonlySet<FunctionName> = new Set(['mcp_listMiniApps', 'mcp_miniAppPage', 'mcp_miniAppData']);
+
 /** Calls one TalentHub function and checks its answer against the contract. */
 export function talentHubCaller(deps: TalentHubDependencies): Call {
   const cache = ttlCache<unknown>(deps.cacheMs, deps.now);
   return async (fn, caller, args) => {
     const key = JSON.stringify([caller, fn, args]);
-    if (deps.cacheMs > 0) {
+    const cached = deps.cacheMs > 0 && !NOT_CACHED.has(fn);
+    if (cached) {
       const hit = cache.get(key);
       if (hit !== undefined) return hit as FunctionData<typeof fn>;
     }
@@ -55,7 +63,7 @@ export function talentHubCaller(deps: TalentHubDependencies): Call {
     if (!answer.success) throw new HubError('UPSTREAM_FAILED');
     // TalentHub's own message is never shown: only its code, with the hub's text for it.
     if (!answer.data.ok) throw new HubError(answer.data.error.code);
-    if (deps.cacheMs > 0) cache.set(key, answer.data.data);
+    if (cached) cache.set(key, answer.data.data);
     return answer.data.data as FunctionData<typeof fn>;
   };
 }

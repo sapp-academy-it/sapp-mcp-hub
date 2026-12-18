@@ -91,7 +91,7 @@ describe('loading a connector\'s extras', () => {
       ],
       { limiter },
     );
-    expect(requests).toEqual([
+    expect(requests.map(({ limit: _limit, ...rest }) => rest)).toEqual([
       { identity, connectorId: 'demo', calledTools: [], readResources: [] },
       { identity, connectorId: 'demo', calledTools: ['demo_screen_x'], readResources: ['ui://demo/screen-x.html'] },
     ]);
@@ -104,15 +104,19 @@ describe('loading a connector\'s extras', () => {
     expect(await loadExtras(c, identity, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { limiter })).toBeUndefined();
   });
 
-  it('runs the connector\'s extras under the concurrency cap', async () => {
+  it('asks the connector even when the hub is busy, and gives it the hub\'s cap for its outside calls', async () => {
     const full = concurrencyLimiter(1);
     let release!: () => void;
     const busy = full.run(() => new Promise<void>((resolve) => (release = resolve)));
-    const { c, requests } = recording();
-    const waiting = loadExtras(c, identity, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { limiter: full });
-    // Over the cap: refused as OVERLOADED, which counts as no extras.
-    expect(await waiting).toBeUndefined();
-    expect(requests).toEqual([]);
+    let outside: unknown;
+    const c = connector(async (r) => {
+      outside = await r.limit(async () => 'called').catch((err: Error) => err.message);
+      return { tools: [tool('demo_kept')], cards: [] };
+    });
+    const extras = await loadExtras(c, identity, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, { limiter: full });
+    // What the connector keeps in memory is still served; its outside call is refused as busy.
+    expect(extras?.tools.map((t) => t.name)).toEqual(['demo_kept']);
+    expect(outside).toBe('Hệ thống đang bận, vui lòng thử lại sau ít phút.');
     release();
     await busy;
   });

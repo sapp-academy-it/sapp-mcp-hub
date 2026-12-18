@@ -92,7 +92,8 @@ function messagesOf(body: unknown): { method?: unknown; params?: { name?: unknow
 /**
  * The connector's extras for this caller, when the request needs them: it lists or reads tools or pages, or calls
  * a tool or reads a page the connector does not define itself. Any other request (a call to a fixed tool) costs
- * nothing. A failure counts as no extras. The connector's work runs under the same concurrency cap as tool calls.
+ * nothing. A failure counts as no extras. The connector runs its outside calls under the hub's concurrency cap
+ * through `limit`, so an answer it keeps in memory is served even when the hub is busy.
  */
 export async function loadExtras(
   connector: Connector,
@@ -130,9 +131,13 @@ export async function loadExtras(
   if (!needed) return undefined;
   const extras = connector.extras;
   try {
-    const found = await deps.limiter.run(() =>
-      extras({ identity, connectorId: connector.id, calledTools, readResources }),
-    );
+    const found = await extras({
+      identity,
+      connectorId: connector.id,
+      calledTools,
+      readResources,
+      limit: (task) => deps.limiter.run(task),
+    });
     return acceptExtras(connector, found);
   } catch {
     return undefined;
@@ -161,7 +166,8 @@ export function createConnectorServer(
         {
           uri: card.uri,
           mimeType: RESOURCE_MIME_TYPE,
-          text: typeof page === 'string' ? page : await deps.limiter.run(page),
+          // A page given as a function fetches it itself, under `limit` of the extras that made it.
+          text: typeof page === 'string' ? page : await page(),
         },
       ],
     }));

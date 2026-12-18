@@ -44,6 +44,7 @@ export const screenUri = (id: string) => `ui://talenthub/screen-${id}.html`;
 
 export const NO_ACCESS_MESSAGE = 'Bạn không có quyền mở màn này, hoặc màn đã bị gỡ khỏi TalentHub.';
 export const UNAVAILABLE_MESSAGE = 'TalentHub đang không phản hồi, vui lòng thử lại sau ít phút.';
+export const BUSY_MESSAGE = 'Hệ thống đang bận, vui lòng thử lại sau ít phút.';
 
 const entrySchema = z.object({
   id: z.string().regex(APP_ID_PATTERN),
@@ -75,8 +76,10 @@ function scriptJson(value: unknown): string {
 }
 
 /**
- * The page as the host gets it: TalentHub's page with the hub's bridge added first in <head>, so `window.sappHub`
- * exists before the page's own scripts run. Throws UPSTREAM_FAILED for a page that is empty, not HTML or too large.
+ * The page as the host gets it: TalentHub's page with the hub's bridge added at the start of <head>, so
+ * `window.sappHub` exists before the page's own scripts run. A `<meta charset>` that opens the head stays first, so
+ * a browser still finds it in the page's first bytes. Throws UPSTREAM_FAILED for a page that is empty, not HTML or
+ * too large.
  */
 export function preparePage(html: string, app: MiniApp): string {
   if (new TextEncoder().encode(html).length > MAX_PAGE_BYTES || !html.trim().startsWith('<')) {
@@ -84,7 +87,12 @@ export function preparePage(html: string, app: MiniApp): string {
   }
   const bridge = `<script>window.__SAPP_HUB_APP__=${scriptJson({ app: app.id, dataTool: APP_DATA_TOOL })};</script>${bridgeScript}`;
   const head = /<head(\s[^>]*)?>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + bridge + html.slice(head.index + head[0].length);
+  if (head) {
+    let at = head.index + head[0].length;
+    const charset = /^\s*<meta\s[^>]*charset[^>]*>/i.exec(html.slice(at));
+    if (charset) at += charset[0].length;
+    return html.slice(0, at) + bridge + html.slice(at);
+  }
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   if (doctype) return doctype[0] + bridge + html.slice(doctype[0].length);
   return bridge + html;
@@ -105,9 +113,17 @@ export function messagePage(message: string): string {
 }
 
 /**
+ * Whether a failed load says the outside system is down, so the key waits before the next try. A refusal that
+ * depends on who asked (NO_PERMISSION), or a busy hub (OVERLOADED), does not hold anyone back.
+ */
+function holdsRetries(err: unknown): boolean {
+  return !(err instanceof HubError) || err.code === 'UPSTREAM_FAILED';
+}
+
+/**
  * A cache whose entries live `ttlMs`; when a reload fails, the last good value is served instead. Concurrent
- * reads of one key share one load. A failure is never stored as a value: it only holds the key's next load back
- * for `retryMs`, during which the last good value is served, or the read fails at once.
+ * reads of one key share one load. A failure is never stored as a value: a failure of the outside system only
+ * holds the key's next load back for `retryMs`, during which the last good value is served, or the read fails at once.
  */
 export function staleCache<T>(
   ttlMs: number,
@@ -139,6 +155,7 @@ export function staleCache<T>(
             return value;
           })
           .catch((err: unknown) => {
+            if (!holdsRetries(err)) throw err;
             failedAt.set(key, now());
             if (failedAt.size > maxEntries) failedAt.delete(failedAt.keys().next().value as string);
             throw err;
@@ -167,7 +184,9 @@ function answer(data: Record<string, unknown>) {
   return { text: JSON.stringify(data), data };
 }
 
-function refusingTool(name: string, code: 'NO_PERMISSION' | 'UPSTREAM_FAILED'): ToolDefinition {
+type Refusal = 'NO_PERMISSION' | 'UPSTREAM_FAILED' | 'OVERLOADED';
+
+function refusingTool(name: string, code: Refusal): ToolDefinition {
   return defineTool({
     name,
     description: 'Không dùng được.',
@@ -184,31 +203,35 @@ export function miniApps(deps: MiniAppDependencies): (request: ExtrasRequest) =>
   const catalogs = staleCache<MiniApp[]>(deps.cacheMs, deps.now);
   const pages = staleCache<string>(deps.cacheMs, deps.now);
 
-  /** The caller's screens; undefined when TalentHub cannot say and there is no earlier answer. */
-  async function catalogFor(email: string): Promise<MiniApp[] | undefined> {
+  /** The caller's screens, or why there is no answer and no earlier one. */
+  async function catalogFor(request: ExtrasRequest): Promise<MiniApp[] | Exclude<Refusal, 'NO_PERMISSION'>> {
+    const email = request.identity.email;
     try {
       return await catalogs.get(email, async () => {
         try {
-          return readCatalog((await deps.call('mcp_listMiniApps', email, {})).apps);
+          return readCatalog((await request.limit(() => deps.call('mcp_listMiniApps', email, {}))).apps);
         } catch (err) {
           // A caller with no role has no screens: that is an answer, kept like any other.
           if (err instanceof HubError && err.code === 'NO_PERMISSION') return [];
           throw err;
         }
       });
-    } catch {
-      return undefined;
+    } catch (err) {
+      return err instanceof HubError && err.code === 'OVERLOADED' ? 'OVERLOADED' : 'UPSTREAM_FAILED';
     }
   }
 
-  function page(app: MiniApp, email: string): () => Promise<string> {
+  function page(app: MiniApp, request: ExtrasRequest): () => Promise<string> {
+    const email = request.identity.email;
     return async () => {
       try {
         // The page is the same for every caller, so it is kept per screen; it is fetched as the caller who opens it.
         return await pages.get(app.id, async () =>
-          preparePage((await deps.call('mcp_miniAppPage', email, { appId: app.id })).html, app),
+          preparePage((await request.limit(() => deps.call('mcp_miniAppPage', email, { appId: app.id }))).html, app),
         );
-      } catch {
+      } catch (err) {
+        if (err instanceof HubError && err.code === 'NO_PERMISSION') return messagePage(NO_ACCESS_MESSAGE);
+        if (err instanceof HubError && err.code === 'OVERLOADED') return messagePage(BUSY_MESSAGE);
         return messagePage(UNAVAILABLE_MESSAGE);
       }
     };
@@ -254,26 +277,27 @@ export function miniApps(deps: MiniAppDependencies): (request: ExtrasRequest) =>
   }
 
   return async (request) => {
-    const email = request.identity.email;
-    const list = await catalogFor(email);
+    const found = await catalogFor(request);
+    const list = Array.isArray(found) ? found : [];
     const tools: ToolDefinition[] = [];
     const cards: CardDefinition[] = [];
-    for (const app of list ?? []) {
-      cards.push({ uri: screenUri(app.id), title: app.title, description: app.description || undefined, html: page(app, email) });
+    for (const app of list) {
+      cards.push({ uri: screenUri(app.id), title: app.title, description: app.description || undefined, html: page(app, request) });
       tools.push(screenTool(app));
     }
-    if (list && list.length > 0) tools.push(dataTool(new Set(list.map((app) => app.id))));
+    if (list.length > 0) tools.push(dataTool(new Set(list.map((app) => app.id))));
 
     // A screen the request names but the caller does not have answers in plain words instead of "not found".
     const offered = new Set(tools.map((tool) => tool.name));
-    const refusal = list === undefined ? 'UPSTREAM_FAILED' : 'NO_PERMISSION';
+    const refusal: Refusal = Array.isArray(found) ? 'NO_PERMISSION' : found;
+    const missingPage = refusal === 'NO_PERMISSION' ? NO_ACCESS_MESSAGE : refusal === 'OVERLOADED' ? BUSY_MESSAGE : UNAVAILABLE_MESSAGE;
     for (const name of new Set(request.calledTools)) {
       if ((SCREEN_TOOL_PATTERN.test(name) || name === APP_DATA_TOOL) && !offered.has(name)) tools.push(refusingTool(name, refusal));
     }
     const served = new Set(cards.map((card) => card.uri));
     for (const uri of new Set(request.readResources)) {
       if (SCREEN_URI_PATTERN.test(uri) && !served.has(uri)) {
-        cards.push({ uri, title: 'TalentHub', html: messagePage(list === undefined ? UNAVAILABLE_MESSAGE : NO_ACCESS_MESSAGE) });
+        cards.push({ uri, title: 'TalentHub', html: messagePage(missingPage) });
       }
     }
     return { tools, cards };

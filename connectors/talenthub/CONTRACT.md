@@ -128,8 +128,8 @@ becomes the tool `talenthub_screen_<id with - as _>` and the page `ui://talenthu
 - `data`: any JSON object, the data of that action within the caller's rights. It is passed to the page, and the `load`
   result also to the assistant: it never holds a candidate's name, email, phone, CV or CV link.
 - Use `caller` for identity, never a field of `params`: `params` comes from the page and may hold anything.
-- The hub sends this only for a screen in the caller's own list, and does not keep the answer longer than other reads
-  (`TALENTHUB_CACHE_SECONDS`, per caller).
+- The hub sends this only for a screen in the caller's own list, and never keeps the answer: a role removed in
+  TalentHub is refused on the next call.
 
 ## Deployment on the TalentHub side
 

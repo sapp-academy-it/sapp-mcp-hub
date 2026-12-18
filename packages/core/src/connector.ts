@@ -64,6 +64,11 @@ export interface ExtrasRequest extends ToolContext {
   calledTools: string[];
   /** Uris of the pages the request reads that the connector does not define itself. */
   readResources: string[];
+  /**
+   * Runs one call to an outside system under the hub's concurrency cap; over the cap it fails at once with
+   * OVERLOADED. A connector wraps only its real outside calls in it, not what it serves from memory.
+   */
+  limit<T>(task: () => Promise<T>): Promise<T>;
 }
 
 export type Environment = Record<string, string | undefined>;

@@ -40,6 +40,11 @@ describe('reading TalentHub\'s screen list', () => {
 });
 
 describe('preparing a screen page', () => {
+  it('keeps a <meta charset> that opens the head before the bridge, so it stays in the page\'s first bytes', () => {
+    const html = preparePage('<!doctype html><html><head>\n  <meta charset="utf-8"><title>x</title></head></html>', OVERVIEW);
+    expect(html.startsWith(`<!doctype html><html><head>\n  <meta charset="utf-8">${BRIDGE_START}`)).toBe(true);
+  });
+
   it('puts the bridge right after <head>, and not after a <header> that comes first', () => {
     const html = preparePage('<!doctype html><html><body><header>h</header></body><head lang="vi"></head></html>', OVERVIEW);
     expect(html.startsWith(`<!doctype html><html><body><header>h</header></body><head lang="vi">${BRIDGE_START}`)).toBe(true);
@@ -108,6 +113,13 @@ describe('the stale cache', () => {
     expect(loads).toBe(1);
   });
 
+  it('does not hold the key back after a refusal for one caller or a busy hub', async () => {
+    const cache = staleCache<string>(1000, () => 0);
+    await expect(cache.get('k', () => Promise.reject(new HubError('NO_PERMISSION')))).rejects.toThrow(new HubError('NO_PERMISSION'));
+    await expect(cache.get('k', () => Promise.reject(new HubError('OVERLOADED')))).rejects.toThrow(new HubError('OVERLOADED'));
+    expect(await cache.get('k', async () => 'page')).toBe('page');
+  });
+
   it('holds back only the key that failed', async () => {
     const cache = staleCache<string>(1000, () => 0);
     await expect(cache.get('a', () => Promise.reject(new Error('down')))).rejects.toThrow('down');
@@ -138,6 +150,7 @@ describe('the mini app extras', () => {
     connectorId: 'talenthub',
     calledTools,
     readResources,
+    limit: <T>(task: () => Promise<T>) => task(),
   });
 
   it('answers a screen the request names that does not look like a TalentHub screen with nothing', async () => {

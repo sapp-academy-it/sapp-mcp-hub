@@ -25,16 +25,18 @@ interface Request {
 /** A TalentHub that knows two roles: the admin has two screens, the HM one; anyone else has none. */
 function fakeTalentHub() {
   const screens: Record<string, unknown[]> = { [ADMIN]: [OVERVIEW, APPROVALS], [HM]: [OVERVIEW] };
-  const state = { down: false, screens, page: PAGE };
+  const state = { down: false, screens, page: PAGE, hold: undefined as Promise<void> | undefined };
   const calls: { fn: string; caller: string; args: Record<string, unknown> }[] = [];
   const run = async (fn: string, params: unknown[]) => {
     const { caller, args } = params[0] as Request;
     calls.push({ fn, caller, args });
+    if (fn === 'mcp_pendingApprovals' && state.hold) await state.hold;
     if (state.down) throw new HubError('UPSTREAM_FAILED');
     const own = state.screens[caller];
     if (!own) return { ok: false, error: { code: 'NO_PERMISSION' } };
     if (fn === 'mcp_listMiniApps') return { ok: true, data: { apps: own } };
     if (fn === 'mcp_miniAppPage') return { ok: true, data: { html: state.page } };
+    if (fn === 'mcp_pendingApprovals') return { ok: true, data: { items: [] } };
     if (fn === 'mcp_miniAppData') {
       if (!own.some((s) => (s as { id: string }).id === args.appId)) return { ok: false, error: { code: 'NO_PERMISSION' } };
       return { ok: true, data: { app: args.appId, action: args.action, openJobs: 4 } };
@@ -50,14 +52,14 @@ afterEach(() => {
   servers = [];
 });
 
-async function start(appsCacheMs = 300_000) {
+async function start(appsCacheMs = 300_000, options: { cacheMs?: number; maxConcurrent?: number } = {}) {
   const talentHub = fakeTalentHub();
   const audit: AuditEntry[] = [];
   let clock = 0;
   const connector = createTalentHubConnector({
     client: { run: talentHub.run },
     webUrl: 'https://talenthub.example/exec',
-    cacheMs: 0,
+    cacheMs: options.cacheMs ?? 0,
     appsCacheMs,
     now: () => clock,
   });
@@ -65,7 +67,7 @@ async function start(appsCacheMs = 300_000) {
     connectors: [connector],
     identity: headerIdentity({ sharedKey: KEY, allowedDomain: 'sapp.edu.vn' }),
     audit: { record: (entry) => audit.push(entry) },
-    limiter: concurrencyLimiter(5),
+    limiter: concurrencyLimiter(options.maxConcurrent ?? 5),
     version: 'test',
   });
   const server = await new Promise<Server>((resolve) => {
@@ -180,6 +182,49 @@ describe('TalentHub mini apps through the hub', () => {
     await hub.close();
     expect([result.isError, text(result)]).toEqual([true, 'Bạn không có quyền thực hiện việc này.']);
     expect(hub.talentHub.calls.map((c) => c.fn)).toEqual(['mcp_listMiniApps', 'mcp_miniAppData']);
+  });
+
+  it('refuses a data call at once after TalentHub removes the role, even with the 30 s read cache on', async () => {
+    const hub = await start(300_000, { cacheMs: 30_000 });
+    const client = await hub.as(HM);
+    const before = await client.callTool({ name: 'talenthub_mini_app_data', arguments: { app: 'overview', action: 'load' } });
+    hub.talentHub.state.screens[HM] = [];
+    const after = await client.callTool({ name: 'talenthub_mini_app_data', arguments: { app: 'overview', action: 'load' } });
+    await hub.close();
+    expect(before.isError).toBeFalsy();
+    expect([after.isError, text(after)]).toEqual([true, 'Bạn không có quyền thực hiện việc này.']);
+  });
+
+  it('does not let one person\'s refused page hold the screen back for others', async () => {
+    const hub = await start();
+    const hm = await hub.as(HM);
+    await hm.listTools();
+    delete hub.talentHub.state.screens[HM];
+    const refused = await hm.readResource({ uri: 'ui://talenthub/screen-overview.html' });
+    const admin = await (await hub.as(ADMIN)).readResource({ uri: 'ui://talenthub/screen-overview.html' });
+    await hub.close();
+    expect((refused.contents[0] as { text: string }).text).toContain('Bạn không có quyền mở màn này');
+    expect((admin.contents[0] as { text: string }).text).toContain('<div id="root"></div>');
+  });
+
+  it('keeps a kept list, and answers in plain words, while the hub is at its concurrency cap', async () => {
+    const hub = await start(300_000, { maxConcurrent: 1 });
+    const hm = await hub.as(HM);
+    await hm.listTools();
+    let release!: () => void;
+    hub.talentHub.state.hold = new Promise<void>((resolve) => (release = resolve));
+    const admin = await hub.as(ADMIN);
+    const busy = hm.callTool({ name: 'talenthub_pending_approvals', arguments: {} });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const kept = await hm.listTools();
+    const page = await admin.readResource({ uri: 'ui://talenthub/screen-overview.html' });
+    const opened = await admin.callTool({ name: 'talenthub_screen_overview', arguments: {} });
+    release();
+    await busy;
+    await hub.close();
+    expect(screenTools(kept.tools)).toEqual(['talenthub_screen_overview', 'talenthub_mini_app_data']);
+    expect((page.contents[0] as { text: string }).text).toContain('Hệ thống đang bận, vui lòng thử lại sau ít phút.');
+    expect([opened.isError, text(opened)]).toEqual([true, 'Hệ thống đang bận, vui lòng thử lại sau ít phút.']);
   });
 
   it('asks TalentHub for a person\'s list once per 5 minutes, and shows a change after that', async () => {
