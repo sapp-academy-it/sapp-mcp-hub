@@ -7,8 +7,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "tsx watch apps/hub/src/main.ts",
-    "typecheck": "tsc -p tsconfig.json",
+    "cards": "node packages/card-kit/build.mjs",
+    "dev": "pnpm cards && tsx watch apps/hub/src/main.ts",
+    "typecheck": "pnpm cards && tsc -p tsconfig.json && tsc -p tsconfig.cards.json",
     "lint": "eslint .",
     "test": "vitest run",
     "build": "pnpm --filter @sapp-mcp-hub/hub build"

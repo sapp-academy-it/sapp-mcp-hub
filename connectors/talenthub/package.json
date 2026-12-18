@@ -7,8 +7,12 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "~1.7.5",
     "@sapp-mcp-hub/core": "workspace:*",
     "@sapp-mcp-hub/google": "workspace:*",
     "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4"
   }
 }

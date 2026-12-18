@@ -15,5 +15,6 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "packages/*/test", "connectors/*/src", "connectors/*/test"]
+  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "packages/*/test", "connectors/*/src", "connectors/*/test"],
+  "exclude": ["connectors/*/test/*-card.test.ts"]
 }
