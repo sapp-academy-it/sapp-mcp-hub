@@ -4,6 +4,7 @@ description: "TalentHub MCP App card: a job overview card in the chat, with an O
 type: task
 focus: P1
 jira: SAPP-31202
+spec: kb/specs/2026-12-18-talenthub-jobs-card.md
 ---
 
 # TalentHub job overview card (MCP App)
