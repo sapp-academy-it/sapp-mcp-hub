@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "types": ["node"],
@@ -15,5 +15,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "packages/*/test", "connectors/*/src", "connectors/*/test"]
+  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "packages/*/test", "connectors/*/src", "connectors/*/test", "connectors/*/cards"]
 }
