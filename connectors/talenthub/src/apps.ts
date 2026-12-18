@@ -135,7 +135,11 @@ export function staleCache<T>(
   const loading = new Map<string, Promise<T>>();
   const failedAt = new Map<string, number>();
   return {
-    async get(key: string, load: () => Promise<T>): Promise<T> {
+    /**
+     * `loadKey` names who may share one load (by default the key): a load whose failure depends on who asks is
+     * shared only between reads of the same asker, while its value is still kept under `key` for everyone.
+     */
+    async get(key: string, load: () => Promise<T>, loadKey: string = key): Promise<T> {
       const entry = entries.get(key);
       if (entry && now() - entry.at < ttlMs) return entry.value;
       const failed = failedAt.get(key);
@@ -143,7 +147,7 @@ export function staleCache<T>(
         if (entry) return entry.value;
         throw new HubError('UPSTREAM_FAILED');
       }
-      let pending = loading.get(key);
+      let pending = loading.get(loadKey);
       if (!pending) {
         pending = load()
           .then((value) => {
@@ -160,8 +164,8 @@ export function staleCache<T>(
             if (failedAt.size > maxEntries) failedAt.delete(failedAt.keys().next().value as string);
             throw err;
           })
-          .finally(() => loading.delete(key));
-        loading.set(key, pending);
+          .finally(() => loading.delete(loadKey));
+        loading.set(loadKey, pending);
       }
       try {
         return await pending;
@@ -225,12 +229,18 @@ export function miniApps(deps: MiniAppDependencies): (request: ExtrasRequest) =>
     const email = request.identity.email;
     return async () => {
       try {
-        // The page is the same for every caller, so it is kept per screen; it is fetched as the caller who opens it.
-        return await pages.get(app.id, async () =>
-          preparePage((await request.limit(() => deps.call('mcp_miniAppPage', email, { appId: app.id }))).html, app),
+        // The page is the same for every caller, so it is kept per screen. It is fetched as the caller who opens it,
+        // so a load is shared only between that caller's reads: another caller's refusal never reaches them.
+        return await pages.get(
+          app.id,
+          async () => preparePage((await request.limit(() => deps.call('mcp_miniAppPage', email, { appId: app.id }))).html, app),
+          JSON.stringify([app.id, email]),
         );
       } catch (err) {
-        if (err instanceof HubError && err.code === 'NO_PERMISSION') return messagePage(NO_ACCESS_MESSAGE);
+        // NOT_FOUND: TalentHub no longer has the screen.
+        if (err instanceof HubError && (err.code === 'NO_PERMISSION' || err.code === 'NOT_FOUND')) {
+          return messagePage(NO_ACCESS_MESSAGE);
+        }
         if (err instanceof HubError && err.code === 'OVERLOADED') return messagePage(BUSY_MESSAGE);
         return messagePage(UNAVAILABLE_MESSAGE);
       }

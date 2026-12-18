@@ -25,17 +25,21 @@ interface Request {
 /** A TalentHub that knows two roles: the admin has two screens, the HM one; anyone else has none. */
 function fakeTalentHub() {
   const screens: Record<string, unknown[]> = { [ADMIN]: [OVERVIEW, APPROVALS], [HM]: [OVERVIEW] };
-  const state = { down: false, screens, page: PAGE, hold: undefined as Promise<void> | undefined };
+  const state = { down: false, screens, page: PAGE, hold: undefined as Promise<void> | undefined, pageGone: false, pageHold: undefined as Promise<void> | undefined };
   const calls: { fn: string; caller: string; args: Record<string, unknown> }[] = [];
   const run = async (fn: string, params: unknown[]) => {
     const { caller, args } = params[0] as Request;
     calls.push({ fn, caller, args });
     if (fn === 'mcp_pendingApprovals' && state.hold) await state.hold;
+    if (fn === 'mcp_miniAppPage' && state.pageHold) await state.pageHold;
     if (state.down) throw new HubError('UPSTREAM_FAILED');
     const own = state.screens[caller];
     if (!own) return { ok: false, error: { code: 'NO_PERMISSION' } };
     if (fn === 'mcp_listMiniApps') return { ok: true, data: { apps: own } };
-    if (fn === 'mcp_miniAppPage') return { ok: true, data: { html: state.page } };
+    if (fn === 'mcp_miniAppPage') {
+      if (state.pageGone) return { ok: false, error: { code: 'NOT_FOUND' } };
+      return { ok: true, data: { html: state.page } };
+    }
     if (fn === 'mcp_pendingApprovals') return { ok: true, data: { items: [] } };
     if (fn === 'mcp_miniAppData') {
       if (!own.some((s) => (s as { id: string }).id === args.appId)) return { ok: false, error: { code: 'NO_PERMISSION' } };
@@ -205,6 +209,36 @@ describe('TalentHub mini apps through the hub', () => {
     await hub.close();
     expect((refused.contents[0] as { text: string }).text).toContain('Bạn không có quyền mở màn này');
     expect((admin.contents[0] as { text: string }).text).toContain('<div id="root"></div>');
+  });
+
+  it('gives a reader the page when another reader refused for the same screen was loading it at the same moment', async () => {
+    const hub = await start();
+    const [hm, admin] = await Promise.all([hub.as(HM), hub.as(ADMIN)]);
+    await Promise.all([hm.listTools(), admin.listTools()]);
+    delete hub.talentHub.state.screens[HM];
+    let release!: () => void;
+    hub.talentHub.state.pageHold = new Promise<void>((resolve) => (release = resolve));
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+    // The admin's read comes while TalentHub is still answering the HM's: it must not get the HM's refusal.
+    const hmRead = hm.readResource({ uri: 'ui://talenthub/screen-overview.html' });
+    await pause();
+    const adminRead = admin.readResource({ uri: 'ui://talenthub/screen-overview.html' });
+    await pause();
+    hub.talentHub.state.pageHold = undefined;
+    release();
+    const [refused, allowed] = await Promise.all([hmRead, adminRead]);
+    await hub.close();
+    expect(hub.talentHub.calls.filter((c) => c.fn === 'mcp_miniAppPage').map((c) => c.caller)).toEqual([HM, ADMIN]);
+    expect((refused.contents[0] as { text: string }).text).toContain('Bạn không có quyền mở màn này');
+    expect((allowed.contents[0] as { text: string }).text).toContain('<div id="root"></div>');
+  });
+
+  it('says a screen TalentHub no longer has was removed, not that TalentHub is down', async () => {
+    const hub = await start();
+    hub.talentHub.state.pageGone = true;
+    const page = await (await hub.as(HM)).readResource({ uri: 'ui://talenthub/screen-overview.html' });
+    await hub.close();
+    expect((page.contents[0] as { text: string }).text).toContain('Bạn không có quyền mở màn này, hoặc màn đã bị gỡ khỏi TalentHub.');
   });
 
   it('keeps a kept list, and answers in plain words, while the hub is at its concurrency cap', async () => {
