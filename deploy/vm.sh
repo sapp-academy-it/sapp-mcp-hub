@@ -214,8 +214,9 @@ cmd_rollback() {
   [[ -n "$previous" ]] || fail "chưa có lần deploy nào được ghi lại; không có bản trước để quay về."
   [[ "$previous" =~ ^[0-9a-f]{7,40}$ ]] || fail "file ghi bản trước bị hỏng: $PREVIOUS_FILE"
   current="$(git -C "$ROOT" rev-parse HEAD)"
-  [[ "$previous" != "$current" || "$previous" != "$(read_record "$GOOD_FILE")" ]] ||
+  if [[ "$previous" == "$current" && "$previous" == "$(read_record "$GOOD_FILE")" ]]; then
     fail "bản trước được ghi lại chính là bản đang chạy tốt ($(describe "$previous")); không cần rollback."
+  fi
   say "Quay về bản trước: $(describe "$previous")"
   run_version "$previous" "$current" "" "Bản trước cũng không chạy được; deploy một phiên bản cụ thể: deploy/vm.sh deploy <phiên bản>"
   rm -f "$PREVIOUS_FILE"
