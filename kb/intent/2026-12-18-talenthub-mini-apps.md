@@ -4,6 +4,7 @@ description: "TalentHub mini apps: one mini app per TalentHub screen, list and H
 type: story
 focus: P1
 jira: SAPP-31202
+spec: kb/specs/2026-12-18-talenthub-mini-apps.md
 ---
 
 # TalentHub mini apps, one per screen, served by TalentHub
