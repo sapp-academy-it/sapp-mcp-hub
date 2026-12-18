@@ -15,6 +15,7 @@ COMPOSE=(docker compose -f "$ROOT/deploy/compose.yaml")
 STATE_DIR="$ROOT/.deploy"
 GOOD_FILE="$STATE_DIR/good"         # the last version that passed the health check
 PREVIOUS_FILE="$STATE_DIR/previous" # the version to roll back to
+START_FILE="$STATE_DIR/start"       # what the checkout held before the first deploy
 LOCK_DIR="$STATE_DIR/lock"
 WAIT_SECONDS="${HUB_DEPLOY_WAIT_SECONDS:-90}"
 POLL_SECONDS="${HUB_DEPLOY_POLL_SECONDS:-2}"
@@ -48,7 +49,7 @@ setting() {
     fi
   done <"$ENV_FILE"
   value="${raw#"${raw%%[![:space:]]*}"}"
-  if [[ "$value" =~ ^\"(.*)\"[[:space:]]*(#.*)?$ || "$value" =~ ^\'(.*)\'[[:space:]]*(#.*)?$ ]]; then
+  if [[ "$value" =~ ^\"([^\"]*)\"[[:space:]]*(#.*)?$ || "$value" =~ ^\'([^\']*)\'[[:space:]]*(#.*)?$ ]]; then
     value="${BASH_REMATCH[1]}"
   elif [[ "$raw" =~ ^[[:space:]]+# ]]; then
     value=""
@@ -57,6 +58,13 @@ setting() {
     value="${value%"${value##*[![:space:]]}"}"
   fi
   printf '%s' "$value"
+}
+
+# True when a setting has a value other than spaces.
+has_setting() {
+  local value
+  value="$(setting "$1")"
+  [[ -n "${value//[[:space:]]/}" ]]
 }
 
 # HUB_CONNECTORS as a sorted, comma-joined list without spaces or empty items.
@@ -90,11 +98,11 @@ check_settings() {
   [[ "$mode" =~ ^[0-7]*[0-7]00$ ]] || fail "deploy/.env đang để người khác đọc được (quyền $mode); chạy: chmod 600 deploy/.env"
   local missing=() name connector
   for name in HUB_SHARED_KEY HUB_CONNECTORS; do
-    [[ -n "$(setting "$name")" ]] || missing+=("$name")
+    has_setting "$name" || missing+=("$name")
   done
   for connector in $(connectors_listed | tr ',' ' '); do
     for name in $(connector_settings "$connector"); do
-      [[ -n "$(setting "$name")" ]] || missing+=("$name")
+      has_setting "$name" || missing+=("$name")
     done
   done
   ((${#missing[@]} == 0)) || fail "deploy/.env thiếu hoặc để trống: ${missing[*]}"
@@ -154,7 +162,7 @@ wait_healthy() {
 # Checks out a commit, builds and starts it, then checks it. A failed checkout or build changes nothing that runs.
 # `previous` is the version to keep for rollback (written once the new one has built), empty to keep the record as is.
 run_version() {
-  local target="$1" current="$2" previous="$3" health=0
+  local target="$1" current="$2" previous="$3" hint="$4" health=0
   git -C "$ROOT" cat-file -e "$target:deploy/vm.sh" 2>/dev/null ||
     fail "phiên bản $(describe "$target") chưa có deploy/vm.sh; hãy deploy bản mới hơn."
   git -C "$ROOT" checkout --quiet --detach "$target" ||
@@ -166,12 +174,12 @@ run_version() {
     fail "build thất bại; container đang chạy vẫn giữ nguyên, thư mục repo đã trả về $(describe "$current")."
   fi
   if [[ -n "$previous" && "$previous" != "$target" ]]; then printf '%s\n' "$previous" >"$PREVIOUS_FILE"; fi
-  "${COMPOSE[@]}" up -d || fail "không khởi động được container (xem lỗi ở trên). $ROLLBACK_HINT"
+  "${COMPOSE[@]}" up -d || fail "không khởi động được container (xem lỗi ở trên). $hint"
   wait_healthy || health=$?
   if ((health != 0)); then
     "${COMPOSE[@]}" logs --tail 50 hub || true
-    if ((health == 2)); then fail "hub phục vụ sai danh sách connector (log ở trên). $ROLLBACK_HINT"; fi
-    fail "hub không healthy sau ${WAIT_SECONDS} giây (log ở trên). $ROLLBACK_HINT"
+    if ((health == 2)); then fail "hub phục vụ sai danh sách connector (log ở trên). $hint"; fi
+    fail "hub không healthy sau ${WAIT_SECONDS} giây (log ở trên). $hint"
   fi
   printf '%s\n' "$target" >"$GOOD_FILE"
   say "Đang chạy: $(describe "$target")"
@@ -189,9 +197,11 @@ cmd_deploy() {
   current="$(git -C "$ROOT" rev-parse HEAD)"
   # Roll back to the last version that passed the health check; before any passed, keep the way back already recorded,
   # and on the very first deploy, to what the checkout held.
+  [[ -s "$GOOD_FILE" || -s "$START_FILE" ]] || printf '%s\n' "$current" >"$START_FILE"
   previous="$(read_record "$GOOD_FILE")"
   [[ -n "$previous" ]] || previous="$(read_record "$PREVIOUS_FILE")"
-  run_version "$target" "$current" "${previous:-$current}"
+  [[ -n "$previous" ]] || previous="$(read_record "$START_FILE")"
+  run_version "$target" "$current" "${previous:-$current}" "$ROLLBACK_HINT"
 }
 
 cmd_rollback() {
@@ -204,8 +214,10 @@ cmd_rollback() {
   [[ -n "$previous" ]] || fail "chưa có lần deploy nào được ghi lại; không có bản trước để quay về."
   [[ "$previous" =~ ^[0-9a-f]{7,40}$ ]] || fail "file ghi bản trước bị hỏng: $PREVIOUS_FILE"
   current="$(git -C "$ROOT" rev-parse HEAD)"
+  [[ "$previous" != "$current" || "$previous" != "$(read_record "$GOOD_FILE")" ]] ||
+    fail "bản trước được ghi lại chính là bản đang chạy tốt ($(describe "$previous")); không cần rollback."
   say "Quay về bản trước: $(describe "$previous")"
-  run_version "$previous" "$current" ""
+  run_version "$previous" "$current" "" "Bản trước cũng không chạy được; deploy một phiên bản cụ thể: deploy/vm.sh deploy <phiên bản>"
   rm -f "$PREVIOUS_FILE"
 }
 

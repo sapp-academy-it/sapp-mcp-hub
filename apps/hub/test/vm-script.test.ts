@@ -37,7 +37,8 @@ case "$1" in
       ${OLD}|${MAIN}|${TAG}|${BRANCH}) echo "$ref" ;;
       *) exit 1 ;;
     esac ;;
-  checkout) [[ -n "\${FAKE_CHECKOUT_FAIL:-}" ]] && { echo "error: untracked working tree files would be overwritten" >&2; exit 1; }
+  checkout) [[ -n "\${FAKE_RESTORE_FAIL:-}" && -f "$FAKE_STATE/built" ]] && { echo "error: cannot restore" >&2; exit 1; }
+    [[ -n "\${FAKE_CHECKOUT_FAIL:-}" ]] && { echo "error: untracked working tree files would be overwritten" >&2; exit 1; }
     echo "\${@: -1}" > "$FAKE_STATE/head" ;;
   log) ref="\${@: -1}"; [[ "$ref" == HEAD ]] && ref="$(cat "$FAKE_STATE/head")"; echo "\${ref:0:7} subject of \${ref:0:7}" ;;
 esac`,
@@ -46,7 +47,9 @@ case " $* " in
   *" compose version "*) [[ -n "\${FAKE_NO_COMPOSE:-}" ]] && exit 1; echo "Docker Compose version v2" ;;
   *" info "*) [[ -n "\${FAKE_NO_DAEMON:-}" ]] && { echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1; }; exit 0 ;;
   *" up "*) [[ -n "\${FAKE_UP_FAIL:-}" ]] && { echo "Bind for 0.0.0.0:8080 failed: port is already allocated" >&2; exit 1; }; exit 0 ;;
-  *" build "*) [[ -n "\${FAKE_BUILD_FAIL:-}" ]] && { echo "build error" >&2; exit 1; }; exit 0 ;;
+  *" build "*) [[ -n "\${FAKE_INTERRUPT:-}" ]] && { kill -TERM "$PPID"; sleep 1; exit 1; }
+    [[ -n "\${FAKE_BUILD_FAIL:-}" ]] && { touch "$FAKE_STATE/built"; echo "build error" >&2; exit 1; }; exit 0 ;;
+  *" ps "*) [[ -n "\${FAKE_PS_FAIL:-}" ]] && exit 1; echo "hub   running (healthy)" ;;
   *" logs "*) echo "hub log line" ;;
   *" ps "*) echo "hub   running (healthy)" ;;
 esac
@@ -158,6 +161,12 @@ describe('deploy/vm.sh deploy', () => {
     expect(calls().some((c) => c.endsWith('build'))).toBe(false);
   });
 
+  it('says when the checkout cannot be put back after a failed build', () => {
+    const r = run(['deploy'], { FAKE_BUILD_FAIL: '1', FAKE_RESTORE_FAIL: '1' });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('LỖI: build thất bại và không trả được thư mục repo về 0000000 subject of 0000000; container đang chạy vẫn giữ nguyên.\n');
+  });
+
   it('says the container could not start, with the rollback command, when compose up fails', () => {
     const r = run(['deploy'], { FAKE_UP_FAIL: '1' });
     expect(r.code).toBe(1);
@@ -236,6 +245,34 @@ describe('deploy/vm.sh deploy', () => {
 });
 
 describe('deploy/vm.sh rollback', () => {
+  it('keeps what ran before the first deploy when that deploy was interrupted mid-build', () => {
+    expect(run(['deploy'], { FAKE_INTERRUPT: '1' }).code).not.toBe(0);
+    expect(head()).toBe(MAIN);
+    expect(existsSync(join(dir, 'repo', '.deploy', 'lock'))).toBe(false);
+    expect(run(['deploy']).code).toBe(0);
+    expect(readFileSync(previousFile(), 'utf8')).toBe(`${OLD}\n`);
+  });
+
+  it('refuses to roll back onto the version that is already running well', () => {
+    expect(run(['deploy']).code).toBe(0);
+    expect(run(['deploy', 'v1.0'], { FAKE_HEALTH: '' }).code).toBe(1);
+    expect(run(['deploy']).code).toBe(0);
+    const r = run(['rollback']);
+    expect(r.code).toBe(1);
+    expect(r.err).toBe('LỖI: bản trước được ghi lại chính là bản đang chạy tốt (1111111 subject of 1111111); không cần rollback.\n');
+    expect(touched().filter((c) => c.endsWith('build'))).toHaveLength(3);
+  });
+
+  it('suggests a named version, not another rollback, when the version rolled back to is not healthy either', () => {
+    expect(run(['deploy']).code).toBe(0);
+    const r = run(['rollback'], { FAKE_HEALTH: '' });
+    expect(r.code).toBe(1);
+    expect(r.err).toBe(
+      'LỖI: hub không healthy sau 2 giây (log ở trên). Bản trước cũng không chạy được; deploy một phiên bản cụ thể: deploy/vm.sh deploy <phiên bản>\n',
+    );
+    expect(existsSync(previousFile())).toBe(true);
+  });
+
   it('keeps the last version that ran well when a failed deploy is run again', () => {
     expect(run(['deploy'], { FAKE_HEALTH: '' }).code).toBe(1);
     expect(run(['deploy'], { FAKE_HEALTH: '' }).code).toBe(1);
@@ -355,6 +392,11 @@ describe('deploy/vm.sh checks before changing anything', () => {
     refuse(run(['deploy'], env), 'HUB_DEPLOY_WAIT_SECONDS và HUB_DEPLOY_POLL_SECONDS phải là số giây.');
   });
 
+  it('counts a quoted value of only spaces as missing', () => {
+    writeFileSync(join(dir, 'repo', 'deploy', '.env'), GOOD_ENV.replace(`HUB_SHARED_KEY=${SECRET}`, 'HUB_SHARED_KEY="   "'));
+    refuse(run(['deploy']), 'deploy/.env thiếu hoặc để trống: HUB_SHARED_KEY');
+  });
+
   it('names HUB_CONNECTORS when it is missing', () => {
     writeFileSync(join(dir, 'repo', 'deploy', '.env'), GOOD_ENV.replace('HUB_CONNECTORS=example, talenthub', ''));
     refuse(run(['deploy']), 'deploy/.env thiếu hoặc để trống: HUB_CONNECTORS');
@@ -401,6 +443,12 @@ describe('deploy/vm.sh status, logs and usage', () => {
     expect(r.code).toBe(0);
     expect(r.out).toBe(`Phiên bản: 0000000 subject of 0000000\nhub   running (healthy)\nHealthz: ${HEALTHY}\n`);
     expect(touched()).toEqual([]);
+  });
+
+  it('still answers when the container state cannot be read', () => {
+    const r = run(['status'], { FAKE_PS_FAIL: '1' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('Không đọc được trạng thái container.\n');
   });
 
   it('says when the hub does not answer', () => {
