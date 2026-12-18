@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resolveMode, startCard } from '../cards/jobs/card';
+import { resolveMode, startCard, type CardApp } from '../cards/jobs/card';
 import { describeDaysLeft, formatDate, renderLoading, renderResult, safeLink, type CardMode } from '../cards/jobs/render';
 
 const LINK = 'https://script.google.com/a/macros/sapp.edu.vn/s/test/exec';
@@ -192,11 +192,16 @@ describe('job card wiring to the host', () => {
   type Handler<T> = ((p: T) => void) | undefined;
   function fakeApp(options: { toolName?: string; openAnswer?: { isError?: boolean } | Error } = {}) {
     let finishConnect!: () => void;
+    let failConnect!: (err: Error) => void;
     const links: string[] = [];
     const app = {
       ontoolinput: undefined as Handler<{ arguments?: Record<string, unknown> }>,
       ontoolresult: undefined as Handler<Parameters<typeof renderResult>[1]>,
-      connect: () => new Promise<void>((resolve) => (finishConnect = resolve)),
+      connect: () =>
+        new Promise<void>((resolve, reject) => {
+          finishConnect = resolve;
+          failConnect = reject;
+        }),
       getHostContext: () => (options.toolName ? { toolInfo: { tool: { name: options.toolName } } } : {}),
       openLink: async ({ url }: { url: string }) => {
         links.push(url);
@@ -204,14 +209,14 @@ describe('job card wiring to the host', () => {
         return options.openAnswer ?? {};
       },
     };
-    return { app, links, connected: () => finishConnect() };
+    return { app, links, connected: () => finishConnect(), failed: () => failConnect(new Error('no host')) };
   }
   const heading = () => root.querySelector('h1')?.textContent;
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
   it('shows the overdue heading and message from the result meta when the host names no tool and the model passed no window', async () => {
     const { app, connected } = fakeApp();
-    const started = startCard(app, root);
+    const started = startCard(app as unknown as CardApp, root);
     connected();
     await started;
     app.ontoolinput!({ arguments: {} });
@@ -222,7 +227,7 @@ describe('job card wiring to the host', () => {
 
   it('uses the tool the host names when the result carries no meta, with 7 days by default', async () => {
     const { app, connected } = fakeApp({ toolName: 'talenthub_overdue_jobs' });
-    const started = startCard(app, root);
+    const started = startCard(app as unknown as CardApp, root);
     connected();
     await started;
     app.ontoolresult!(ok([]));
@@ -231,7 +236,7 @@ describe('job card wiring to the host', () => {
 
   it('draws a result that arrives before the connection finished, and redraws it with the tool known after', async () => {
     const { app, connected } = fakeApp({ toolName: 'talenthub_overdue_jobs' });
-    const started = startCard(app, root);
+    const started = startCard(app as unknown as CardApp, root);
     expect(root.textContent).toBe('Đang tải dữ liệu từ TalentHub…');
     app.ontoolresult!(ok([job()]));
     expect(heading()).toBe('Tin tuyển dụng');
@@ -241,9 +246,57 @@ describe('job card wiring to the host', () => {
     expect(cells()).toHaveLength(1);
   });
 
+  it('redraws with the window when the tool input arrives after the result', async () => {
+    const { app, connected } = fakeApp();
+    const started = startCard(app as unknown as CardApp, root);
+    connected();
+    await started;
+    app.ontoolresult!(ok([]));
+    expect(heading()).toBe('Tin tuyển dụng');
+    app.ontoolinput!({ arguments: { withinDays: 21 } });
+    expect(heading()).toBe('Tin quá hạn hoặc đến hạn trong 21 ngày');
+  });
+
+  it('replaces the drawn result with a second one', async () => {
+    const { app, connected } = fakeApp();
+    const started = startCard(app as unknown as CardApp, root);
+    connected();
+    await started;
+    app.ontoolresult!(ok([job(), job()]));
+    app.ontoolresult!(ok([job({ title: 'Một tin' })]));
+    expect(cells()).toEqual([['Một tinKhối Vận hành', 'Đang tuyển', '2', '20/12/2026', '2 ngày']]);
+  });
+
+  it('says the connection failed when nothing was drawn yet', async () => {
+    const { app, failed } = fakeApp();
+    const started = startCard(app as unknown as CardApp, root);
+    failed();
+    await started;
+    expect(root.textContent).toBe('Không kết nối được với khung chat.');
+  });
+
+  it('keeps a result already drawn when the connection then fails', async () => {
+    const { app, failed } = fakeApp();
+    const started = startCard(app as unknown as CardApp, root);
+    app.ontoolresult!(ok([job()]));
+    failed();
+    await started;
+    expect(cells()).toHaveLength(1);
+  });
+
+  it('ignores a host context whose toolInfo has no tool', async () => {
+    const { app, connected } = fakeApp();
+    app.getHostContext = () => ({ toolInfo: {} }) as never;
+    const started = startCard(app as unknown as CardApp, root);
+    app.ontoolresult!(ok([]));
+    connected();
+    await started;
+    expect(heading()).toBe('Tin tuyển dụng');
+  });
+
   it('asks the host to open the link when the button is pressed', async () => {
     const { app, links, connected } = fakeApp();
-    const started = startCard(app, root);
+    const started = startCard(app as unknown as CardApp, root);
     connected();
     await started;
     app.ontoolresult!(ok([job()]));
@@ -258,7 +311,7 @@ describe('job card wiring to the host', () => {
     ['throws', new Error('blocked')],
   ])('shows the address as text when the host %s to open it', async (_name, openAnswer) => {
     const { app, connected } = fakeApp({ openAnswer });
-    const started = startCard(app, root);
+    const started = startCard(app as unknown as CardApp, root);
     connected();
     await started;
     app.ontoolresult!(ok([job()]));

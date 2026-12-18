@@ -138,12 +138,21 @@ describe('talenthub through the hub', () => {
     });
   });
 
+  it('adds no card meta to the tools without a card', async () => {
+    const { client } = await startWithFakeTalentHub(false, { items: [], job: null });
+    const approvals = await client.callTool({ name: 'talenthub_pending_approvals', arguments: {} });
+    await client.close();
+    expect(approvals.isError).toBeFalsy();
+    expect(approvals._meta).toBeUndefined();
+  });
+
   it('shows the source-failure message and audits UPSTREAM_FAILED when TalentHub cannot be reached', async () => {
     const { client, audit } = await startWithFakeTalentHub(true);
     const result = await client.callTool({ name: 'talenthub_overdue_jobs', arguments: {} });
     await client.close();
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([{ type: 'text', text: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.' }]);
+    expect(result._meta).toBeUndefined();
     expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['talenthub_overdue_jobs:UPSTREAM_FAILED']);
   });
 });

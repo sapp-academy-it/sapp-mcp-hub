@@ -1,19 +1,14 @@
 // The job card's wiring to its host: which tool ran, each result, and the button's link. Kept apart from main.ts so
 // tests can drive it with a fake App.
+import type { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 import { readCardMeta, type CardMode } from './meta';
 import { renderLinkFailed, renderLoading, renderResult, type CardResult } from './render';
 
 const OVERDUE_TOOL = 'talenthub_overdue_jobs';
 const OVERDUE_DEFAULT_DAYS = 7;
 
-/** The part of the MCP Apps `App` the card uses. */
-export interface CardApp {
-  ontoolinput: ((params: { arguments?: Record<string, unknown> }) => void) | undefined;
-  ontoolresult: ((result: CardResult) => void) | undefined;
-  connect(): Promise<void>;
-  getHostContext(): { toolInfo?: { tool: { name: string } } } | undefined;
-  openLink(params: { url: string }): Promise<{ isError?: boolean }>;
-}
+/** The part of the MCP Apps `App` the card uses, typed from the SDK so an API change fails the typecheck. */
+export type CardApp = Pick<App, 'ontoolinput' | 'ontoolresult' | 'connect' | 'getHostContext' | 'openLink'>;
 
 /**
  * Which tool the card shows, most reliable first: what the result itself says, then the tool the host names, then
@@ -45,7 +40,7 @@ export function startCard(app: CardApp, root: HTMLElement): Promise<void> {
   };
   const draw = () => {
     if (!last) return;
-    const tool = connected ? app.getHostContext()?.toolInfo?.tool.name : undefined;
+    const tool = connected ? app.getHostContext()?.toolInfo?.tool?.name : undefined;
     renderResult(root, last, resolveMode(last, tool, args), open);
   };
 
@@ -65,7 +60,8 @@ export function startCard(app: CardApp, root: HTMLElement): Promise<void> {
       draw();
     },
     () => {
-      root.textContent = 'Không kết nối được với khung chat.';
+      // A result already drawn stays; only an empty card says the connection failed.
+      if (!last) root.textContent = 'Không kết nối được với khung chat.';
     },
   );
 }
