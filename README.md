@@ -50,6 +50,26 @@ docker compose -f deploy/compose.yaml up --build
 
 `deploy/librechat.mcp.example.yaml` shows the LibreChat entry for one connector.
 
+## Deploying on a VM
+
+On a VM with git, Docker (compose plugin) and curl, a clone of this repo and a filled `deploy/.env` (`chmod 600`), run
+from the clone, as the account that owns it:
+
+```bash
+deploy/vm.sh deploy            # build and start the latest main, then wait for /healthz
+deploy/vm.sh deploy v1.2       # a tag, branch or commit instead
+deploy/vm.sh rollback          # back to the last version that passed the health check
+deploy/vm.sh status            # version, container, health
+deploy/vm.sh logs 200          # the last 200 lines of the hub log
+```
+
+Before changing anything, `deploy` checks the tools and access to Docker, `deploy/.env` (present, not readable by
+others, the hub's and each listed connector's settings set, read the way compose reads it) and that the clone has no
+local edits; it names what is missing, never a value. A failed checkout or build leaves the running container as it
+is. A hub that does not become healthy, or serves other connectors than `HUB_CONNECTORS` lists, makes it print the
+log and stop; going back is `deploy/vm.sh rollback`, to the last version that passed the check, even after a failed
+deploy was retried.
+
 ## Checks
 
 ```bash

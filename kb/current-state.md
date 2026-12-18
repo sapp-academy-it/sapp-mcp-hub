@@ -14,6 +14,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - `talenthub` calls TalentHub's `mcp_*` Apps Script functions via `packages/google` (Apps Script API, system account).
 - The `mcp_*` functions TalentHub must provide: `connectors/talenthub/CONTRACT.md` (version 1).
 - The hub ships as one bundled file in a container (`deploy/`); CI checks, builds and smoke-tests the container.
+- On a VM, `deploy/vm.sh` deploys a git version, checks `/healthz`, rolls back and shows status and logs (`kb/specs/2026-12-18-vm-deploy-script.md`).
 - Specs: `kb/specs/2026-12-17-hub-scaffold.md`, `kb/specs/2026-12-17-talenthub-read.md`, `kb/specs/2026-12-18-talenthub-jobs-card.md`; plan: `kb/plans/2026-12-17-mcp-hub-khung-va-talenthub.md`.
 
 ## Missing / switched off

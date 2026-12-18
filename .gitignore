@@ -12,6 +12,9 @@ coverage/
 .env.*
 !.env.example
 
+# Deploy state kept by deploy/vm.sh on a VM (rollback record, lock)
+.deploy/
+
 # Claude Code local files
 .claude/settings.local.json
 .claude/worktrees/
