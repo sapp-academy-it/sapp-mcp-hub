@@ -4,6 +4,9 @@ coverage/
 *.log
 *.tsbuildinfo
 
+# MCP App cards, built by packages/card-kit/build.mjs
+*.generated.ts
+
 # Secrets and local config
 .env
 .env.*

@@ -110,6 +110,20 @@ describe('MCP endpoint', () => {
     await client.close();
   });
 
+  it('gives a connector without cards no MCP Apps meta and no resources', async () => {
+    const { base } = await startHub();
+    const client = await connect(base, '/mcp/example');
+    const tools = await client.listTools();
+    const resources = await client.listResources().then(
+      () => 'served',
+      (err: Error) => err.message,
+    );
+    await client.close();
+    expect(tools.tools.map((t) => t._meta ?? null)).toEqual([null]);
+    expect(client.getServerCapabilities()?.resources).toBeUndefined();
+    expect(resources).toMatch(/Method not found|does not support resources/);
+  });
+
   it('answers 404 for a connector that is not registered', async () => {
     const { base } = await startHub();
     const res = await post(base, '/mcp/talenthub', { 'x-hub-key': KEY, 'x-user-email': EMAIL });

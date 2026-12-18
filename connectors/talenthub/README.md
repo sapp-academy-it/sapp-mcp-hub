@@ -13,6 +13,22 @@ The tools call TalentHub's Apps Script functions through the Apps Script API, as
 signed-in user's email. TalentHub applies its own permissions; the connector holds no business rule. The functions it
 expects are described in [CONTRACT.md](CONTRACT.md). No candidate name, email, phone or CV is returned.
 
+## Card
+
+`talenthub_list_jobs` and `talenthub_overdue_jobs` point to the MCP App card `ui://talenthub/jobs.html`. A client
+that supports MCP Apps shows it with the result: one row per job, past-due jobs marked, and a "Mở trong TalentHub"
+button that asks the host to open TalentHub (http or https only). If the host will not open it, the card shows the
+address as text.
+
+Beside the data, both tools put `{ mode, link }` under the `_meta` key `sapp/talenthub-card` of the result: which list
+it is (jobs, or overdue with its window in days) and the TalentHub address, so the card is right on hosts that do not
+say which tool ran, and keeps its button for an empty list. The text answer does not change. The card only displays
+the tool result; it calls nothing itself.
+
+The card's source is `cards/jobs/`: `card.html`, `main.ts` (entry), `card.ts` (wiring to the host), `render.ts`
+(drawing) and `meta.ts` (the `_meta` shape, shared with the tools). `pnpm cards` builds it; the hub build and the test
+setup build it too.
+
 ## Settings
 
 Needed only when the connector is enabled; the hub refuses to start without them.

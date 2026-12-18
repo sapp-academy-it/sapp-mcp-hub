@@ -37,6 +37,16 @@ A connector exposes one department app to SAPP Copilot. The hub serves it at `/m
 8. Add a `README.md` to the connector: its tools, the app it calls, the environment variables it needs, and the contact
    on the department side.
 
+## Adding a card (MCP App)
+
+A card is an HTML page a client that supports MCP Apps shows with a tool's result. Put it in
+`connectors/<id>/cards/<name>/`: a `card.html` holding the line `<!-- card-script -->` once, and a `main.ts` that
+connects with `App` from `@modelcontextprotocol/ext-apps` and draws each result it receives. `pnpm cards` bundles
+both into `connectors/<id>/src/cards/<name>.generated.ts` (not committed); `pnpm typecheck`, `test` and `build` run
+it first. List the card in the connector's `cards` as `ui://<id>/<name>.html` and set `card` on the tools that use it.
+The page must load nothing from the network and must show values from the result as text. `connectors/talenthub`
+shows the pattern.
+
 ## Trying it
 
 ```bash

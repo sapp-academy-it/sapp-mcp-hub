@@ -29,6 +29,52 @@ describe('defineConnector', () => {
   });
 });
 
+describe('defineConnector with cards', () => {
+  const card = (uri: string, html = '<p>card</p>') => ({ uri, title: 't', html });
+
+  it('accepts a card under its own connector and a tool that points to it', () => {
+    const defined = defineConnector({
+      ...connector('hr-app'),
+      cards: [card('ui://hr-app/jobs.html')],
+      tools: [{ ...tool('hr_list'), card: 'ui://hr-app/jobs.html' }],
+    });
+    expect(defined.tools[0]!.card).toBe('ui://hr-app/jobs.html');
+  });
+
+  it.each([
+    'ui://other/jobs.html',
+    'ui://hr/jobs.htm',
+    'ui://hr/../x.html',
+    'ui://hr/Jobs.html',
+    'ui://hr/a/b.html',
+    'https://hr/jobs.html',
+    'ui://hr/jobs.html?x=1',
+    'ui://hrx/jobs.html',
+  ])('refuses the card uri %j, which is not ui://<connector id>/<name>.html', (uri) => {
+    expect(() => defineConnector({ ...connector('hr'), cards: [card(uri)] })).toThrow(
+      `Card uri "${uri}" in connector "hr" must match`,
+    );
+  });
+
+  it('refuses two cards with the same uri', () => {
+    expect(() =>
+      defineConnector({ ...connector('hr'), cards: [card('ui://hr/a.html'), card('ui://hr/a.html')] }),
+    ).toThrow('Connector "hr" defines card "ui://hr/a.html" twice.');
+  });
+
+  it('refuses a card without HTML', () => {
+    expect(() => defineConnector({ ...connector('hr'), cards: [card('ui://hr/a.html', '  \n')] })).toThrow(
+      'Card "ui://hr/a.html" in connector "hr" has no HTML.',
+    );
+  });
+
+  it('refuses a tool pointing to a card the connector does not define', () => {
+    expect(() =>
+      defineConnector({ ...connector('hr'), tools: [{ ...tool('hr_list'), card: 'ui://hr/missing.html' }] }),
+    ).toThrow('Tool "hr_list" in connector "hr" points to card "ui://hr/missing.html", which it does not define.');
+  });
+});
+
 describe('selectConnectors', () => {
   const all = [connector('example'), connector('talenthub')];
 

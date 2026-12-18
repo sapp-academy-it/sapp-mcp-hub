@@ -1,0 +1,16 @@
+{
+  "//": "Card code runs in a browser: DOM types here only, so server code cannot use window or document by mistake.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ]
+  },
+  "include": [
+    "connectors/*/cards",
+    "connectors/*/test/*-card.test.ts"
+  ],
+  "exclude": []
+}

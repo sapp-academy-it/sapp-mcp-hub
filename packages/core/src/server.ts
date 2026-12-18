@@ -1,3 +1,4 @@
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { AuditLog } from './audit';
@@ -34,6 +35,7 @@ export async function runTool(
     return {
       content: [{ type: 'text', text: result.text }],
       ...(result.data ? { structuredContent: result.data } : {}),
+      ...(result.meta ? { _meta: result.meta } : {}),
     };
   } catch (err) {
     const described = describeError(err);
@@ -86,21 +88,27 @@ export function createConnectorServer(connector: Connector, identity: Identity, 
   const handled = new Map<string, number>();
   const known = new Set(connector.tools.map((tool) => tool.name));
   const server = new McpServer({ name: `sapp-mcp-hub/${connector.id}`, title: connector.title, version: deps.version });
+  for (const card of connector.cards ?? []) {
+    // The resource name is the page's file name, like "jobs.html": the uri itself is the identifier.
+    const name = card.uri.slice(card.uri.lastIndexOf('/') + 1);
+    registerAppResource(server, name, card.uri, { title: card.title, description: card.description }, () => ({
+      contents: [{ uri: card.uri, mimeType: RESOURCE_MIME_TYPE, text: card.html }],
+    }));
+  }
   for (const tool of connector.tools) {
-    server.registerTool(
-      tool.name,
-      {
-        title: tool.title,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        annotations: tool.readOnly ? { readOnlyHint: true } : undefined,
-      },
-      (args: unknown, extra: { requestId: RequestId }) => {
-        const key = `${idKey(extra.requestId)}|${tool.name}`;
-        handled.set(key, (handled.get(key) ?? 0) + 1);
-        return runTool(connector, tool, args, identity, deps);
-      },
-    );
+    const config = {
+      title: tool.title,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+      annotations: tool.readOnly ? { readOnlyHint: true } : undefined,
+    };
+    const handler = (args: unknown, extra: { requestId: RequestId }) => {
+      const key = `${idKey(extra.requestId)}|${tool.name}`;
+      handled.set(key, (handled.get(key) ?? 0) + 1);
+      return runTool(connector, tool, args, identity, deps);
+    };
+    if (tool.card === undefined) server.registerTool(tool.name, config, handler);
+    else registerAppTool(server, tool.name, { ...config, _meta: { ui: { resourceUri: tool.card } } }, handler);
   }
   return {
     server,

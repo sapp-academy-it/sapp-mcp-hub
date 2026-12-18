@@ -3,6 +3,7 @@ import {
   defineTool,
   HubError,
   ttlCache,
+  type CardDefinition,
   type Connector,
   type Environment,
   type ToolDefinition,
@@ -20,6 +21,8 @@ import {
   type FunctionName,
   type Job,
 } from './contract';
+import { CARD_META_KEY, type CardMeta } from '../cards/jobs/meta';
+import { html as jobsCardHtml } from './cards/jobs.generated';
 
 export { CONTRACT_VERSION } from './contract';
 
@@ -60,15 +63,28 @@ function withLink(job: Job, webUrl: string) {
   return { ...job, link: webUrl };
 }
 
-function answer(data: Record<string, unknown>) {
-  return { text: JSON.stringify(data), data };
+function answer(data: Record<string, unknown>, card?: CardMeta) {
+  return { text: JSON.stringify(data), data, ...(card ? { meta: { [CARD_META_KEY]: card } } : {}) };
 }
+
+/** The card shown with the job-list tools in a client that supports MCP Apps. */
+export const JOBS_CARD_URI = 'ui://talenthub/jobs.html';
+
+const CARDS: CardDefinition[] = [
+  {
+    uri: JOBS_CARD_URI,
+    title: 'Tin tuyển dụng TalentHub',
+    description: 'Thẻ danh sách tin tuyển dụng, có nút mở TalentHub.',
+    html: jobsCardHtml,
+  },
+];
 
 function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition[] {
   return [
     defineTool({
       name: 'talenthub_list_jobs',
       title: 'Danh sách tin tuyển dụng',
+      card: JOBS_CARD_URI,
       description:
         'Liệt kê các tin tuyển dụng trên TalentHub mà người hỏi được xem: mã tin, vị trí, khối, cấp bậc, số lượng, trạng thái, ngày mở, hạn tuyển, số ngày còn lại. Lọc theo trạng thái hoặc khối nếu người hỏi nêu.',
       readOnly: true,
@@ -81,7 +97,7 @@ function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition
       async handler(args, context) {
         const { call, webUrl } = state();
         const data = await call('mcp_listJobs', context.identity.email, args);
-        return answer({ jobs: data.jobs.map((job) => withLink(job, webUrl)) });
+        return answer({ jobs: data.jobs.map((job) => withLink(job, webUrl)) }, { mode: { kind: 'jobs' }, link: webUrl });
       },
     }),
     defineTool({
@@ -100,6 +116,7 @@ function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition
     defineTool({
       name: 'talenthub_overdue_jobs',
       title: 'Tin quá hạn hoặc sắp quá hạn',
+      card: JOBS_CARD_URI,
       description:
         'Các tin đang mở đã quá hạn tuyển hoặc sẽ đến hạn trong số ngày nêu (mặc định 7 ngày), trong phạm vi người hỏi được xem.',
       readOnly: true,
@@ -109,7 +126,10 @@ function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition
       async handler(args, context) {
         const { call, webUrl } = state();
         const data = await call('mcp_overdueJobs', context.identity.email, args);
-        return answer({ jobs: data.jobs.map((job) => withLink(job, webUrl)) });
+        return answer(
+          { jobs: data.jobs.map((job) => withLink(job, webUrl)) },
+          { mode: { kind: 'overdue', withinDays: args.withinDays }, link: webUrl },
+        );
       },
     }),
     defineTool({
@@ -136,7 +156,7 @@ const META = {
 /** A TalentHub connector with its dependencies given, for tests and other wiring. */
 export function createTalentHubConnector(deps: TalentHubDependencies): Connector {
   const state = { call: talentHubCaller(deps), webUrl: deps.webUrl };
-  return defineConnector({ ...META, tools: buildTools(() => state) });
+  return defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state) });
 }
 
 // An empty variable counts as not set, so a blank line in .env takes the default instead of 0.
@@ -177,6 +197,7 @@ export function configurableTalentHubConnector(
   return {
     ...defineConnector({
       ...META,
+      cards: CARDS,
       tools: buildTools(() => {
         if (!configured) throw new HubError('UPSTREAM_FAILED');
         return configured;
