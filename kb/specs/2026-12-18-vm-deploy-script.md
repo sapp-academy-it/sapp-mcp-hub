@@ -59,8 +59,10 @@ Intent: kb/intent/2026-12-18-vm-deploy-script.md
 
 ## To clarify
 
-1. Where the script lives and its name. Recommendation: `deploy/vm.sh` with commands `deploy [version]`, `rollback`,
-   `status`, `logs`, because everything the VM runs is already in `deploy/`.
-2. Whether the deploy also calls a tool (like `talenthub_list_jobs`) as a check. Recommendation: no; it checks
-   `/healthz` and that the connectors listed in `HUB_CONNECTORS` are the ones served. A tool call needs a real user
-   email and touches TalentHub, so it stays a step of the VM guide.
+none. The owner approved the spec with its recommendations ("Duyệt spec, làm theo đề xuất, code đi"): the script is
+`deploy/vm.sh` with `deploy [version]`, `rollback`, `status`, `logs`; the deploy checks `/healthz` and the served
+connectors, and calls no tool.
+
+Learned while building (no AC changed): "the version that ran before" is kept as the last version that passed the
+health check, so retrying a failed deploy, or deploying the same version again, never replaces the way back; the
+script reads `deploy/.env` the way compose does (optional `export`, outer quotes, a comment only after a space).

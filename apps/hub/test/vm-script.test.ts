@@ -3,7 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Each run starts several bash processes; on Windows that takes seconds.
+vi.setConfig({ testTimeout: 60_000 });
 
 const SCRIPT = join(__dirname, '..', '..', '..', 'deploy', 'vm.sh');
 const BASH = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
@@ -12,12 +15,16 @@ const TOKEN = 'refresh-token-value-should-never-print';
 const OLD = '0000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const MAIN = '1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const TAG = '2222222ccccccccccccccccccccccccccccccccc';
+const BRANCH = '3333333ddddddddddddddddddddddddddddddddd';
+const ANCIENT = '4444444eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
 const FAKES: Record<string, string> = {
   git: `echo "git $*" >> "$FAKE_LOG"
 [[ "$1" == -C ]] && shift 2
 case "$1" in
-  status) [[ -n "\${FAKE_DIRTY:-}" ]] && echo " M apps/hub/src/app.ts"; exit 0 ;;
+  status) [[ -n "\${FAKE_STATUS_FAIL:-}" ]] && { echo "fatal: detected dubious ownership" >&2; exit 128; }
+    [[ -n "\${FAKE_DIRTY:-}" ]] && echo " M apps/hub/src/app.ts"; exit 0 ;;
+  cat-file) [[ "$3" == ${ANCIENT}:deploy/vm.sh ]] && exit 128; exit 0 ;;
   fetch) [[ -n "\${FAKE_FETCH_FAIL:-}" ]] && { echo "fatal: Could not read from remote repository." >&2; exit 128; }; exit 0 ;;
   rev-parse)
     [[ "$2" == HEAD ]] && { cat "$FAKE_STATE/head"; exit 0; }
@@ -25,15 +32,20 @@ case "$1" in
     case "$ref" in
       origin/main) echo ${MAIN} ;;
       refs/tags/v1.0) echo ${TAG} ;;
-      ${OLD}|${MAIN}|${TAG}) echo "$ref" ;;
+      origin/release/2026-12) echo ${BRANCH} ;;
+      origin/ancient) echo ${ANCIENT} ;;
+      ${OLD}|${MAIN}|${TAG}|${BRANCH}) echo "$ref" ;;
       *) exit 1 ;;
     esac ;;
-  checkout) echo "\${@: -1}" > "$FAKE_STATE/head" ;;
+  checkout) [[ -n "\${FAKE_CHECKOUT_FAIL:-}" ]] && { echo "error: untracked working tree files would be overwritten" >&2; exit 1; }
+    echo "\${@: -1}" > "$FAKE_STATE/head" ;;
   log) ref="\${@: -1}"; [[ "$ref" == HEAD ]] && ref="$(cat "$FAKE_STATE/head")"; echo "\${ref:0:7} subject of \${ref:0:7}" ;;
 esac`,
   docker: `echo "docker $*" >> "$FAKE_LOG"
 case " $* " in
   *" compose version "*) [[ -n "\${FAKE_NO_COMPOSE:-}" ]] && exit 1; echo "Docker Compose version v2" ;;
+  *" info "*) [[ -n "\${FAKE_NO_DAEMON:-}" ]] && { echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1; }; exit 0 ;;
+  *" up "*) [[ -n "\${FAKE_UP_FAIL:-}" ]] && { echo "Bind for 0.0.0.0:8080 failed: port is already allocated" >&2; exit 1; }; exit 0 ;;
   *" build "*) [[ -n "\${FAKE_BUILD_FAIL:-}" ]] && { echo "build error" >&2; exit 1; }; exit 0 ;;
   *" logs "*) echo "hub log line" ;;
   *" ps "*) echo "hub   running (healthy)" ;;
@@ -114,26 +126,52 @@ describe('deploy/vm.sh deploy', () => {
     expect(r.out).toContain('Đang chạy: 1111111 subject of 1111111\n');
     expect(head()).toBe(MAIN);
     expect(readFileSync(previousFile(), 'utf8')).toBe(`${OLD}\n`);
-    expect(calls().some((c) => c.endsWith(' fetch --quiet --prune --tags origin'))).toBe(true);
+    expect(calls().some((c) => c.endsWith(' fetch --quiet --prune origin'))).toBe(true);
+    expect(calls().some((c) => c.endsWith(' fetch --quiet --force --tags origin'))).toBe(true);
     expect(calls().some((c) => c.endsWith('build'))).toBe(true);
     expect(calls().some((c) => c.endsWith('up -d'))).toBe(true);
     expect(r.output).not.toContain(SECRET);
     expect(r.output).not.toContain(TOKEN);
   });
 
-  it('deploys a named tag', () => {
-    const r = run(['deploy', 'v1.0']);
+  it.each([
+    ['a tag', 'v1.0', TAG],
+    ['a branch on GitHub', 'release/2026-12', BRANCH],
+    ['a full commit', BRANCH, BRANCH],
+  ])('deploys %s', (_kind, version, commit) => {
+    const r = run(['deploy', version]);
     expect(r.code).toBe(0);
-    expect(head()).toBe(TAG);
+    expect(head()).toBe(commit);
   });
 
-  it.each(['main; rm -rf /', '$(id)', '../etc', '-x', 'a..b', 'v1 v2', ''])('refuses the version %j before touching anything', (version) => {
+  it('refuses a version older than this script, before moving the checkout', () => {
+    const r = run(['deploy', 'ancient']);
+    expect(r.code).toBe(1);
+    expect(r.err).toBe('LỖI: phiên bản 4444444 subject of 4444444 chưa có deploy/vm.sh; hãy deploy bản mới hơn.\n');
+    expect(touched()).toEqual([]);
+  });
+
+  it('says why when git cannot move the checkout, and builds nothing', () => {
+    const r = run(['deploy'], { FAKE_CHECKOUT_FAIL: '1' });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('LỖI: git không chuyển được sang 1111111 subject of 1111111 (xem lỗi ở trên); container đang chạy vẫn giữ nguyên.\n');
+    expect(calls().some((c) => c.endsWith('build'))).toBe(false);
+  });
+
+  it('says the container could not start, with the rollback command, when compose up fails', () => {
+    const r = run(['deploy'], { FAKE_UP_FAIL: '1' });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('LỖI: không khởi động được container (xem lỗi ở trên). Quay lại bản trước: deploy/vm.sh rollback\n');
+    expect(readFileSync(previousFile(), 'utf8')).toBe(`${OLD}\n`);
+  });
+
+  it('takes an empty version as the default, main', () => {
+    expect(run(['deploy', '']).code).toBe(0);
+    expect(head()).toBe(MAIN);
+  });
+
+  it.each(['main; rm -rf /', '$(id)', '../etc', '-x', 'a..b', 'v1 v2'])('refuses the version %j before touching anything', (version) => {
     const r = run(['deploy', version]);
-    if (version === '') {
-      // An empty argument means the default, main.
-      expect(r.code).toBe(0);
-      return;
-    }
     expect(r.code).toBe(1);
     expect(r.err).toBe('LỖI: tên phiên bản không hợp lệ: chỉ chữ, số, . _ / -\n');
     expect(touched()).toEqual([]);
@@ -177,7 +215,10 @@ describe('deploy/vm.sh deploy', () => {
   it('fails when the hub serves other connectors than HUB_CONNECTORS lists', () => {
     const r = run(['deploy'], { FAKE_HEALTH: '{"status":"ok","connectors":["example"]}' });
     expect(r.code).toBe(1);
-    expect(r.err).toBe("LỖI: hub chạy nhưng phục vụ connector 'example', khác HUB_CONNECTORS 'example,talenthub'.\n");
+    expect(r.out).toContain('hub log line\n');
+    expect(r.err).toBe(
+      "Hub chạy nhưng phục vụ connector 'example', khác HUB_CONNECTORS 'example,talenthub'.\nLỖI: hub phục vụ sai danh sách connector (log ở trên). Quay lại bản trước: deploy/vm.sh rollback\n",
+    );
   });
 
   it('refuses while another deploy holds the lock', () => {
@@ -195,6 +236,28 @@ describe('deploy/vm.sh deploy', () => {
 });
 
 describe('deploy/vm.sh rollback', () => {
+  it('keeps the last version that ran well when a failed deploy is run again', () => {
+    expect(run(['deploy'], { FAKE_HEALTH: '' }).code).toBe(1);
+    expect(run(['deploy'], { FAKE_HEALTH: '' }).code).toBe(1);
+    const back = run(['rollback']);
+    expect(back.code).toBe(0);
+    expect(head()).toBe(OLD);
+  });
+
+  it('goes back to the last healthy version, not to one that failed in between', () => {
+    expect(run(['deploy']).code).toBe(0);
+    expect(run(['deploy', 'v1.0'], { FAKE_HEALTH: '' }).code).toBe(1);
+    expect(run(['deploy', 'release/2026-12'], { FAKE_HEALTH: '' }).code).toBe(1);
+    expect(run(['rollback']).code).toBe(0);
+    expect(head()).toBe(MAIN);
+  });
+
+  it('does not record the same version as its own way back when it is deployed again', () => {
+    expect(run(['deploy']).code).toBe(0);
+    expect(run(['deploy']).code).toBe(0);
+    expect(readFileSync(previousFile(), 'utf8')).toBe(`${OLD}\n`);
+  });
+
   it('goes back to the version before the last deploy, once', () => {
     expect(run(['deploy']).code).toBe(0);
     const back = run(['rollback']);
@@ -267,6 +330,63 @@ describe('deploy/vm.sh checks before changing anything', () => {
     expect(existsSync(join(tmpdir(), 'pwned'))).toBe(false);
     expect(existsSync(join(dir, 'repo', 'pwned'))).toBe(false);
     expect(r.output).not.toContain(SECRET);
+  });
+
+  it('refuses when the Docker daemon cannot be reached by this account', () => {
+    refuse(
+      run(['deploy'], { FAKE_NO_DAEMON: '1' }),
+      'không gọi được Docker (Docker chưa chạy, hoặc tài khoản chưa thuộc nhóm docker: đăng xuất rồi vào lại sau khi thêm).',
+    );
+  });
+
+  it('refuses when git cannot read the checkout, instead of calling it clean', () => {
+    const r = run(['deploy'], { FAKE_STATUS_FAIL: '1' });
+    expect(r.code).toBe(1);
+    expect(r.err).toBe(
+      'fatal: detected dubious ownership\nLỖI: git không đọc được thư mục repo (xem lỗi ở trên; thư mục có thể thuộc tài khoản khác).\n',
+    );
+    expect(touched()).toEqual([]);
+  });
+
+  it.each([
+    ['a word', { HUB_DEPLOY_WAIT_SECONDS: 'x' }],
+    ['arithmetic', { HUB_DEPLOY_POLL_SECONDS: '1+1' }],
+  ])('refuses wait settings that are %s', (_name, env) => {
+    refuse(run(['deploy'], env), 'HUB_DEPLOY_WAIT_SECONDS và HUB_DEPLOY_POLL_SECONDS phải là số giây.');
+  });
+
+  it('names HUB_CONNECTORS when it is missing', () => {
+    writeFileSync(join(dir, 'repo', 'deploy', '.env'), GOOD_ENV.replace('HUB_CONNECTORS=example, talenthub', ''));
+    refuse(run(['deploy']), 'deploy/.env thiếu hoặc để trống: HUB_CONNECTORS');
+  });
+
+  it('reads quoted values, export lines and the published port the way docker compose does', () => {
+    const env = GOOD_ENV.replace('HUB_CONNECTORS=example, talenthub', "export HUB_CONNECTORS='example,talenthub'  # both")
+      .replace(`HUB_SHARED_KEY=${SECRET}`, `HUB_SHARED_KEY="${SECRET}"`)
+      .concat('\nHUB_PUBLISH_PORT="127.0.0.1:9191"\n');
+    writeFileSync(join(dir, 'repo', 'deploy', '.env'), env);
+    const r = run(['deploy']);
+    expect(r.code).toBe(0);
+    expect(calls().some((c) => c.includes('http://127.0.0.1:9191/healthz'))).toBe(true);
+    expect(r.output).not.toContain(SECRET);
+  });
+
+  it('still checks the connector settings when HUB_CONNECTORS is quoted', () => {
+    const env = GOOD_ENV.replace('HUB_CONNECTORS=example, talenthub', 'HUB_CONNECTORS="example,talenthub"').replace(
+      `GOOGLE_OAUTH_REFRESH_TOKEN=${TOKEN}`,
+      '',
+    );
+    writeFileSync(join(dir, 'repo', 'deploy', '.env'), env);
+    refuse(run(['deploy']), 'deploy/.env thiếu hoặc để trống: GOOGLE_OAUTH_REFRESH_TOKEN');
+  });
+
+  it('keeps a # inside a value and counts a comment after the = as empty', () => {
+    const env = GOOD_ENV.replace(`HUB_SHARED_KEY=${SECRET}`, 'HUB_SHARED_KEY=#abc#def-0123456789').replace(
+      'TALENTHUB_DEPLOYMENT_ID=AKfy-test',
+      'TALENTHUB_DEPLOYMENT_ID=   # fill in',
+    );
+    writeFileSync(join(dir, 'repo', 'deploy', '.env'), env);
+    refuse(run(['deploy']), 'deploy/.env thiếu hoặc để trống: TALENTHUB_DEPLOYMENT_ID');
   });
 
   it('refuses when tracked files were edited in the checkout', () => {

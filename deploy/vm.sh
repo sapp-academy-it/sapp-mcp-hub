@@ -2,8 +2,8 @@
 # Deploys the hub on a VM from this git checkout. Run it as the account that owns the checkout (in the docker group).
 #
 #   deploy/vm.sh deploy [version]   build and start a version (default: the latest main), then check it
-#   deploy/vm.sh rollback           go back to the version that ran before the last deploy
-#   deploy/vm.sh status             version, container state, health, connectors
+#   deploy/vm.sh rollback           go back to the version that ran well before the last deploy
+#   deploy/vm.sh status             version, container state, health
 #   deploy/vm.sh logs [lines]       the last lines of the hub log (default 100)
 #
 # It never prints a value of deploy/.env: a missing setting is named, never shown.
@@ -13,10 +13,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$ROOT/deploy/.env"
 COMPOSE=(docker compose -f "$ROOT/deploy/compose.yaml")
 STATE_DIR="$ROOT/.deploy"
-PREVIOUS_FILE="$STATE_DIR/previous"
+GOOD_FILE="$STATE_DIR/good"         # the last version that passed the health check
+PREVIOUS_FILE="$STATE_DIR/previous" # the version to roll back to
 LOCK_DIR="$STATE_DIR/lock"
 WAIT_SECONDS="${HUB_DEPLOY_WAIT_SECONDS:-90}"
 POLL_SECONDS="${HUB_DEPLOY_POLL_SECONDS:-2}"
+ROLLBACK_HINT="Quay lại bản trước: deploy/vm.sh rollback"
 
 # Settings each connector needs besides the hub's own; the hub checks them again when it starts.
 connector_settings() {
@@ -32,17 +34,41 @@ fail() {
   exit 1
 }
 
-# The value of one setting of deploy/.env, for the script's own use. The file is read as text, never run.
+[[ "$WAIT_SECONDS" =~ ^[0-9]{1,4}$ && "$POLL_SECONDS" =~ ^[0-9]{1,3}$ ]] ||
+  fail "HUB_DEPLOY_WAIT_SECONDS và HUB_DEPLOY_POLL_SECONDS phải là số giây."
+
+# The value of one setting of deploy/.env, read the way docker compose reads it, for the script's own use. The file
+# is read as text, never run: an optional "export ", one pair of outer quotes, a comment only after a space.
 setting() {
-  local name="$1" line value=""
+  local name="$1" line raw="" value
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
-    if [[ "$line" == "$name="* ]]; then value="${line#*=}"; fi
+    if [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ && "${BASH_REMATCH[2]}" == "$name" ]]; then
+      raw="${BASH_REMATCH[3]}"
+    fi
   done <"$ENV_FILE"
-  value="${value%%#*}"
-  value="${value#"${value%%[![:space:]]*}"}"
-  value="${value%"${value##*[![:space:]]}"}"
+  value="${raw#"${raw%%[![:space:]]*}"}"
+  if [[ "$value" =~ ^\"(.*)\"[[:space:]]*(#.*)?$ || "$value" =~ ^\'(.*)\'[[:space:]]*(#.*)?$ ]]; then
+    value="${BASH_REMATCH[1]}"
+  elif [[ "$raw" =~ ^[[:space:]]+# ]]; then
+    value=""
+  else
+    value="${value%%[[:space:]]#*}"
+    value="${value%"${value##*[![:space:]]}"}"
+  fi
   printf '%s' "$value"
+}
+
+# HUB_CONNECTORS as a sorted, comma-joined list without spaces or empty items.
+connectors_listed() { setting HUB_CONNECTORS | tr ',' '\n' | sed 's/[[:space:]]//g; /^$/d' | sort | paste -sd, -; }
+
+# The host port the hub is published on: HUB_PUBLISH_PORT may be "8080" or "127.0.0.1:8080".
+published_port() {
+  local port
+  port="$(setting HUB_PUBLISH_PORT)"
+  port="${port##*:}"
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] || port=8080
+  printf '%s' "$port"
 }
 
 check_tools() {
@@ -52,10 +78,13 @@ check_tools() {
   done
   docker compose version >/dev/null 2>&1 || fail "thiếu Docker Compose plugin (lệnh 'docker compose')."
   [[ "$(id -u)" != "0" ]] || fail "đừng chạy bằng root hay sudo; dùng tài khoản giữ thư mục repo (thuộc nhóm docker)."
+  docker info >/dev/null 2>&1 ||
+    fail "không gọi được Docker (Docker chưa chạy, hoặc tài khoản chưa thuộc nhóm docker: đăng xuất rồi vào lại sau khi thêm)."
 }
 
 check_settings() {
   [[ -f "$ENV_FILE" ]] || fail "chưa có deploy/.env (tạo từ deploy/.env.example, xem bước 4 của hướng dẫn)."
+  [[ -r "$ENV_FILE" ]] || fail "không đọc được deploy/.env bằng tài khoản này (file thuộc người khác?)."
   local mode
   mode="$(stat -c '%a' "$ENV_FILE")"
   [[ "$mode" =~ ^[0-7]*[0-7]00$ ]] || fail "deploy/.env đang để người khác đọc được (quyền $mode); chạy: chmod 600 deploy/.env"
@@ -63,9 +92,7 @@ check_settings() {
   for name in HUB_SHARED_KEY HUB_CONNECTORS; do
     [[ -n "$(setting "$name")" ]] || missing+=("$name")
   done
-  IFS=',' read -r -a connectors <<<"$(setting HUB_CONNECTORS)"
-  for connector in "${connectors[@]}"; do
-    connector="${connector//[[:space:]]/}"
+  for connector in $(connectors_listed | tr ',' ' '); do
     for name in $(connector_settings "$connector"); do
       [[ -n "$(setting "$name")" ]] || missing+=("$name")
     done
@@ -74,8 +101,10 @@ check_settings() {
 }
 
 check_clean() {
-  [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]] ||
-    fail "thư mục repo có file đã sửa tại chỗ; xem 'git status', bỏ thay đổi rồi chạy lại."
+  local changes
+  changes="$(git -C "$ROOT" status --porcelain --untracked-files=no)" ||
+    fail "git không đọc được thư mục repo (xem lỗi ở trên; thư mục có thể thuộc tài khoản khác)."
+  [[ -z "$changes" ]] || fail "thư mục repo có file đã sửa tại chỗ; xem 'git status', bỏ thay đổi rồi chạy lại."
 }
 
 take_lock() {
@@ -86,7 +115,7 @@ take_lock() {
 
 # The commit of a version name: a branch on GitHub, a tag or a commit.
 resolve() {
-  local version="$1" commit
+  local version="$1" commit ref
   [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$version" != *..* ]] || fail "tên phiên bản không hợp lệ: chỉ chữ, số, . _ / -"
   for ref in "origin/$version" "refs/tags/$version" "$version"; do
     if commit="$(git -C "$ROOT" rev-parse --verify --quiet "$ref^{commit}")"; then
@@ -98,56 +127,71 @@ resolve() {
 }
 
 describe() { git -C "$ROOT" log -1 --format='%h %s' "$1"; }
+read_record() { [[ -s "$1" ]] && tr -d '[:space:]' <"$1" || true; }
 
-# Waits until /healthz answers ok and serves the connectors of deploy/.env.
+# Waits until /healthz answers ok. Returns 0 when it serves the connectors of deploy/.env, 1 when it never answers,
+# 2 when it serves other connectors.
 wait_healthy() {
   local port expected served body waited=0
-  port="$(setting HUB_PUBLISH_PORT)"
-  port="${port:-8080}"
-  expected="$(setting HUB_CONNECTORS | tr -d '[:space:]' | tr ',' '\n' | sort | paste -sd, -)"
+  port="$(published_port)"
+  expected="$(connectors_listed)"
   while ((waited <= WAIT_SECONDS)); do
     if body="$(curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" 2>/dev/null)" && [[ "$body" == *'"status":"ok"'* ]]; then
-      served="$(printf '%s' "$body" | sed -n 's/.*"connectors":\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' '\n' | sort | paste -sd, -)"
-      [[ "$served" == "$expected" ]] || fail "hub chạy nhưng phục vụ connector '$served', khác HUB_CONNECTORS '$expected'."
+      served="$(printf '%s' "$body" | sed -n 's/.*"connectors":\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' '\n' | sed '/^$/d' | sort | paste -sd, -)"
+      if [[ "$served" != "$expected" ]]; then
+        say "Hub chạy nhưng phục vụ connector '$served', khác HUB_CONNECTORS '$expected'." >&2
+        return 2
+      fi
       say "Hub healthy, connector: $served"
       return 0
     fi
     sleep "$POLL_SECONDS"
-    waited=$((waited + POLL_SECONDS))
-    ((POLL_SECONDS > 0)) || waited=$((waited + 1))
+    waited=$((waited + (POLL_SECONDS > 0 ? POLL_SECONDS : 1)))
   done
   return 1
 }
 
-# Checks out a commit, builds and starts it. On a failed build the checkout goes back and the running container stays.
-# With record=yes the version that ran before is kept for rollback, once the new one has built.
+# Checks out a commit, builds and starts it, then checks it. A failed checkout or build changes nothing that runs.
+# `previous` is the version to keep for rollback (written once the new one has built), empty to keep the record as is.
 run_version() {
-  local target="$1" current="$2" record="$3"
-  git -C "$ROOT" checkout --quiet --detach "$target"
+  local target="$1" current="$2" previous="$3" health=0
+  git -C "$ROOT" cat-file -e "$target:deploy/vm.sh" 2>/dev/null ||
+    fail "phiên bản $(describe "$target") chưa có deploy/vm.sh; hãy deploy bản mới hơn."
+  git -C "$ROOT" checkout --quiet --detach "$target" ||
+    fail "git không chuyển được sang $(describe "$target") (xem lỗi ở trên); container đang chạy vẫn giữ nguyên."
   say "Đang build $(describe "$target") ..."
   if ! "${COMPOSE[@]}" build; then
-    git -C "$ROOT" checkout --quiet --detach "$current"
+    git -C "$ROOT" checkout --quiet --detach "$current" ||
+      fail "build thất bại và không trả được thư mục repo về $(describe "$current"); container đang chạy vẫn giữ nguyên."
     fail "build thất bại; container đang chạy vẫn giữ nguyên, thư mục repo đã trả về $(describe "$current")."
   fi
-  if [[ "$record" == yes ]]; then printf '%s\n' "$current" >"$PREVIOUS_FILE"; else rm -f "$PREVIOUS_FILE"; fi
-  "${COMPOSE[@]}" up -d
-  if ! wait_healthy; then
+  if [[ -n "$previous" && "$previous" != "$target" ]]; then printf '%s\n' "$previous" >"$PREVIOUS_FILE"; fi
+  "${COMPOSE[@]}" up -d || fail "không khởi động được container (xem lỗi ở trên). $ROLLBACK_HINT"
+  wait_healthy || health=$?
+  if ((health != 0)); then
     "${COMPOSE[@]}" logs --tail 50 hub || true
-    fail "hub không healthy sau ${WAIT_SECONDS} giây (log ở trên). Quay lại bản trước: deploy/vm.sh rollback"
+    if ((health == 2)); then fail "hub phục vụ sai danh sách connector (log ở trên). $ROLLBACK_HINT"; fi
+    fail "hub không healthy sau ${WAIT_SECONDS} giây (log ở trên). $ROLLBACK_HINT"
   fi
+  printf '%s\n' "$target" >"$GOOD_FILE"
   say "Đang chạy: $(describe "$target")"
 }
 
 cmd_deploy() {
-  local version="${1:-main}" target current
+  local version="${1:-main}" target current previous
   check_tools
   check_settings
   check_clean
   take_lock
-  git -C "$ROOT" fetch --quiet --prune --tags origin || fail "không tải được code từ GitHub (mạng hoặc deploy key); chưa thay đổi gì."
+  git -C "$ROOT" fetch --quiet --prune origin || fail "không tải được code từ GitHub (mạng hoặc deploy key); chưa thay đổi gì."
+  git -C "$ROOT" fetch --quiet --force --tags origin || fail "không tải được tag từ GitHub; chưa thay đổi gì."
   target="$(resolve "$version")"
   current="$(git -C "$ROOT" rev-parse HEAD)"
-  run_version "$target" "$current" yes
+  # Roll back to the last version that passed the health check; before any passed, keep the way back already recorded,
+  # and on the very first deploy, to what the checkout held.
+  previous="$(read_record "$GOOD_FILE")"
+  [[ -n "$previous" ]] || previous="$(read_record "$PREVIOUS_FILE")"
+  run_version "$target" "$current" "${previous:-$current}"
 }
 
 cmd_rollback() {
@@ -156,21 +200,22 @@ cmd_rollback() {
   check_settings
   check_clean
   take_lock
-  [[ -s "$PREVIOUS_FILE" ]] || fail "chưa có lần deploy nào được ghi lại; không có bản trước để quay về."
-  previous="$(tr -d '[:space:]' <"$PREVIOUS_FILE")"
+  previous="$(read_record "$PREVIOUS_FILE")"
+  [[ -n "$previous" ]] || fail "chưa có lần deploy nào được ghi lại; không có bản trước để quay về."
   [[ "$previous" =~ ^[0-9a-f]{7,40}$ ]] || fail "file ghi bản trước bị hỏng: $PREVIOUS_FILE"
   current="$(git -C "$ROOT" rev-parse HEAD)"
   say "Quay về bản trước: $(describe "$previous")"
-  run_version "$previous" "$current" no
+  run_version "$previous" "$current" ""
+  rm -f "$PREVIOUS_FILE"
 }
 
 cmd_status() {
   check_tools
   say "Phiên bản: $(describe HEAD)"
-  "${COMPOSE[@]}" ps
-  local port body
-  port="$( [[ -f "$ENV_FILE" ]] && setting HUB_PUBLISH_PORT || true)"
-  if body="$(curl -fsS --max-time 5 "http://127.0.0.1:${port:-8080}/healthz" 2>/dev/null)"; then
+  "${COMPOSE[@]}" ps || say "Không đọc được trạng thái container."
+  local port=8080 body
+  [[ -r "$ENV_FILE" ]] && port="$(published_port)"
+  if body="$(curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" 2>/dev/null)"; then
     say "Healthz: $body"
   else
     say "Healthz: không trả lời"
