@@ -35,6 +35,7 @@ export async function runTool(
     return {
       content: [{ type: 'text', text: result.text }],
       ...(result.data ? { structuredContent: result.data } : {}),
+      ...(result.meta ? { _meta: result.meta } : {}),
     };
   } catch (err) {
     const described = describeError(err);
@@ -88,7 +89,9 @@ export function createConnectorServer(connector: Connector, identity: Identity, 
   const known = new Set(connector.tools.map((tool) => tool.name));
   const server = new McpServer({ name: `sapp-mcp-hub/${connector.id}`, title: connector.title, version: deps.version });
   for (const card of connector.cards ?? []) {
-    registerAppResource(server, card.uri, card.uri, { title: card.title, description: card.description }, () => ({
+    // The resource name is the page's file name, like "jobs.html": the uri itself is the identifier.
+    const name = card.uri.slice(card.uri.lastIndexOf('/') + 1);
+    registerAppResource(server, name, card.uri, { title: card.title, description: card.description }, () => ({
       contents: [{ uri: card.uri, mimeType: RESOURCE_MIME_TYPE, text: card.html }],
     }));
   }

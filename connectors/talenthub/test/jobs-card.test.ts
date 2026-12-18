@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { resolveMode, startCard } from '../cards/jobs/card';
 import { describeDaysLeft, formatDate, renderLoading, renderResult, safeLink, type CardMode } from '../cards/jobs/render';
 
 const LINK = 'https://script.google.com/a/macros/sapp.edu.vn/s/test/exec';
@@ -161,5 +162,124 @@ describe('job card values', () => {
     [' javascript:alert(1)', undefined],
   ])('keeps only http and https links: %j', (value, expected) => {
     expect(safeLink(value)).toBe(expected);
+  });
+});
+
+describe('job card link from the tool result', () => {
+  const meta = (link: unknown, mode: unknown = { kind: 'jobs' }) => ({ 'sapp/talenthub-card': { mode, link } });
+
+  it('offers TalentHub from the result meta even when no job is listed', () => {
+    draw({ ...ok([]), _meta: meta(LINK) });
+    root.querySelector('button')!.click();
+    expect(opened).toEqual([LINK]);
+  });
+
+  it('prefers the meta link over a job link, and refuses a meta link that is not http or https', () => {
+    draw({ ...ok([job({ link: 'https://other.example/' })]), _meta: meta('https://talenthub.example/exec') });
+    root.querySelector('button')!.click();
+    draw({ ...ok([]), _meta: meta('javascript:alert(1)') });
+    expect(root.querySelector('button')).toBeNull();
+    expect(opened).toEqual(['https://talenthub.example/exec']);
+  });
+
+  it('shows a job without a due date as a dash in its row', () => {
+    draw(ok([job({ dueOn: null, daysLeft: null })]));
+    expect(cells()).toEqual([['Chuyên viên tuyển dụngKhối Vận hành', 'Đang tuyển', '2', '—', '—']]);
+  });
+});
+
+describe('job card wiring to the host', () => {
+  type Handler<T> = ((p: T) => void) | undefined;
+  function fakeApp(options: { toolName?: string; openAnswer?: { isError?: boolean } | Error } = {}) {
+    let finishConnect!: () => void;
+    const links: string[] = [];
+    const app = {
+      ontoolinput: undefined as Handler<{ arguments?: Record<string, unknown> }>,
+      ontoolresult: undefined as Handler<Parameters<typeof renderResult>[1]>,
+      connect: () => new Promise<void>((resolve) => (finishConnect = resolve)),
+      getHostContext: () => (options.toolName ? { toolInfo: { tool: { name: options.toolName } } } : {}),
+      openLink: async ({ url }: { url: string }) => {
+        links.push(url);
+        if (options.openAnswer instanceof Error) throw options.openAnswer;
+        return options.openAnswer ?? {};
+      },
+    };
+    return { app, links, connected: () => finishConnect() };
+  }
+  const heading = () => root.querySelector('h1')?.textContent;
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('shows the overdue heading and message from the result meta when the host names no tool and the model passed no window', async () => {
+    const { app, connected } = fakeApp();
+    const started = startCard(app, root);
+    connected();
+    await started;
+    app.ontoolinput!({ arguments: {} });
+    app.ontoolresult!({ ...ok([]), _meta: { 'sapp/talenthub-card': { mode: { kind: 'overdue', withinDays: 7 }, link: LINK } } });
+    expect(heading()).toBe('Tin quá hạn hoặc đến hạn trong 7 ngày');
+    expect(root.querySelector('.notice')?.textContent).toBe('Không có tin nào quá hạn hoặc đến hạn trong 7 ngày tới.');
+  });
+
+  it('uses the tool the host names when the result carries no meta, with 7 days by default', async () => {
+    const { app, connected } = fakeApp({ toolName: 'talenthub_overdue_jobs' });
+    const started = startCard(app, root);
+    connected();
+    await started;
+    app.ontoolresult!(ok([]));
+    expect(heading()).toBe('Tin quá hạn hoặc đến hạn trong 7 ngày');
+  });
+
+  it('draws a result that arrives before the connection finished, and redraws it with the tool known after', async () => {
+    const { app, connected } = fakeApp({ toolName: 'talenthub_overdue_jobs' });
+    const started = startCard(app, root);
+    expect(root.textContent).toBe('Đang tải dữ liệu từ TalentHub…');
+    app.ontoolresult!(ok([job()]));
+    expect(heading()).toBe('Tin tuyển dụng');
+    connected();
+    await started;
+    expect(heading()).toBe('Tin quá hạn hoặc đến hạn trong 7 ngày');
+    expect(cells()).toHaveLength(1);
+  });
+
+  it('asks the host to open the link when the button is pressed', async () => {
+    const { app, links, connected } = fakeApp();
+    const started = startCard(app, root);
+    connected();
+    await started;
+    app.ontoolresult!(ok([job()]));
+    root.querySelector('button')!.click();
+    await flush();
+    expect(links).toEqual([LINK]);
+    expect(root.querySelector('.link-failed')).toBeNull();
+  });
+
+  it.each([
+    ['refuses with an error result', { isError: true }],
+    ['throws', new Error('blocked')],
+  ])('shows the address as text when the host %s to open it', async (_name, openAnswer) => {
+    const { app, connected } = fakeApp({ openAnswer });
+    const started = startCard(app, root);
+    connected();
+    await started;
+    app.ontoolresult!(ok([job()]));
+    root.querySelector('button')!.click();
+    root.querySelector('button')!.click();
+    await flush();
+    expect(root.querySelectorAll('.link-failed')).toHaveLength(1);
+    expect(root.querySelector('.link-failed')?.textContent).toBe(`Khung chat không mở được liên kết. Địa chỉ TalentHub: ${LINK}`);
+  });
+});
+
+describe('job card mode', () => {
+  it.each([
+    ['the result meta', { _meta: { 'sapp/talenthub-card': { mode: { kind: 'overdue', withinDays: 3 } } } }, undefined, undefined, { kind: 'overdue', withinDays: 3 }],
+    ['the host tool over the arguments', {}, 'talenthub_list_jobs', { withinDays: 5 }, { kind: 'jobs' }],
+    ['the overdue tool with its window', {}, 'talenthub_overdue_jobs', { withinDays: 30 }, { kind: 'overdue', withinDays: 30 }],
+    ['the arguments alone', {}, undefined, { withinDays: 14 }, { kind: 'overdue', withinDays: 14 }],
+    ['nothing at all', {}, undefined, undefined, { kind: 'jobs' }],
+    ['a malformed meta mode', { _meta: { 'sapp/talenthub-card': { mode: { kind: 'overdue', withinDays: 99 } } } }, undefined, undefined, { kind: 'jobs' }],
+    ['an out-of-range window argument', {}, 'talenthub_overdue_jobs', { withinDays: -1 }, { kind: 'overdue', withinDays: 7 }],
+  ])('is decided by %s', (_name, result, tool, args, expected) => {
+    expect(resolveMode(result, tool, args)).toEqual(expected);
   });
 });

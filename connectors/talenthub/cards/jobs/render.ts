@@ -1,13 +1,15 @@
 // Draws the job card from a tool result. Every value from the result is set as text, never as HTML.
 
-/** Which tool the card is showing: the empty message and the heading depend on it. */
-export type CardMode = { kind: 'jobs' } | { kind: 'overdue'; withinDays: number };
+import { readCardMeta, type CardMode } from './meta';
+
+export type { CardMode } from './meta';
 
 /** The part of a tool result the card reads. */
 export interface CardResult {
   isError?: boolean;
   content?: unknown;
   structuredContent?: unknown;
+  _meta?: unknown;
 }
 
 export interface JobRow {
@@ -158,14 +160,24 @@ export function renderResult(root: HTMLElement, result: CardResult, mode: CardMo
     parts.push(wrap);
   }
 
-  const link = jobs.find((job) => job.link)?.link;
+  // The tool's own TalentHub address first, so the button is there even when no job is listed.
+  const link = safeLink(readCardMeta(result._meta).link) ?? jobs.find((job) => job.link)?.link;
   if (link) {
     const actions = el(doc, 'footer', 'actions');
-    const button = el(doc, 'button', 'btn pri', 'Mở trong TalentHub');
+    const button = el(doc, 'button', 'btn', 'Mở trong TalentHub');
     button.type = 'button';
     button.addEventListener('click', () => open(link));
     actions.append(button);
     parts.push(actions);
   }
   root.replaceChildren(...parts);
+}
+
+/** Shown when the host would not open the link: the address as text, so the user can copy it. */
+export function renderLinkFailed(root: HTMLElement, url: string): void {
+  const doc = root.ownerDocument;
+  root.querySelector('.link-failed')?.remove();
+  const note = el(doc, 'p', 'notice error link-failed', 'Khung chat không mở được liên kết. Địa chỉ TalentHub: ');
+  note.append(el(doc, 'span', 'mono', url));
+  root.append(note);
 }

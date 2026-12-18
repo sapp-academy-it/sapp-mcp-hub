@@ -54,11 +54,13 @@ Intent: kb/intent/2026-12-18-talenthub-jobs-card.md
 
 ## To clarify
 
-1. Which tools get the card. Recommendation: the two job-list tools (`talenthub_list_jobs`, `talenthub_overdue_jobs`)
-   only; `talenthub_job_overview` and `talenthub_pending_approvals` keep their text answer, because "tổng quan tin" in
-   SAPP-31202 is the job overview list and one card can be built and tested end to end first. A card for the other two
-   can follow the same pattern later.
-2. Where the card is checked before Copilot runs it. Recommendation: one local MCP Apps host (the SDK's example host or
-   an MCP Apps inspector) against the TalentHub test copy, recorded in the PR; the check in SAPP Copilot itself belongs
-   to the deployment work (item 3), since LibreChat's MCP Apps support can differ in what it lets a card do (open a
-   link, resize).
+none. The owner approved the spec with its recommendations ("Duyệt spec, làm theo đề xuất, code đi"):
+
+1. The card goes with `talenthub_list_jobs` and `talenthub_overdue_jobs` only; `talenthub_job_overview` and
+   `talenthub_pending_approvals` keep their text answer.
+2. The card is checked in a local MCP Apps host against the TalentHub test copy; the check in SAPP Copilot belongs to
+   the deployment work, since LibreChat's MCP Apps support can differ in what it lets a card do (open a link, resize).
+
+Learned while building (no AC changed): an MCP Apps host need not say which tool ran, so each job-list tool also sends
+the card its mode and the TalentHub address in the result's `_meta`. The text answer stays the same, and the button
+is there for an empty list too.

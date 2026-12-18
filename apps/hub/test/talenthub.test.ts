@@ -103,7 +103,7 @@ describe('talenthub through the hub', () => {
     expect(calls).toEqual([]);
   });
 
-  it('keeps the text answer of a job-list tool as before: the jobs as JSON, with the TalentHub link', async () => {
+  it('keeps the text answer of a job-list tool as before, and gives the card its mode and link in _meta', async () => {
     const job = {
       jobId: 'JOB-THU-BCS-01',
       title: 'Chuyên viên tuyển dụng',
@@ -125,6 +125,17 @@ describe('talenthub through the hub', () => {
       },
     ]);
     expect(result.structuredContent).toEqual({ jobs: [{ ...job, link: 'https://talenthub.example/exec' }] });
+    expect(result._meta).toEqual({ 'sapp/talenthub-card': { mode: { kind: 'jobs' }, link: 'https://talenthub.example/exec' } });
+  });
+
+  it('tells the card the overdue window, 7 days when the model gives none, without changing the text', async () => {
+    const { client } = await startWithFakeTalentHub();
+    const result = await client.callTool({ name: 'talenthub_overdue_jobs', arguments: {} });
+    await client.close();
+    expect(result.content).toEqual([{ type: 'text', text: '{"jobs":[]}' }]);
+    expect(result._meta).toEqual({
+      'sapp/talenthub-card': { mode: { kind: 'overdue', withinDays: 7 }, link: 'https://talenthub.example/exec' },
+    });
   });
 
   it('shows the source-failure message and audits UPSTREAM_FAILED when TalentHub cannot be reached', async () => {

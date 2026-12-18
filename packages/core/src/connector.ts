@@ -7,10 +7,14 @@ export interface ToolContext {
   connectorId: string;
 }
 
-/** A tool's answer: text for the model, and optional structured data for clients that read it. */
+/**
+ * A tool's answer: text for the model, optional structured data for clients that read it, and optional
+ * metadata (`_meta` of the result) for a card; the text does not change when meta is added.
+ */
 export interface ToolResult {
   text: string;
   data?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
 }
 
 export interface ToolDefinition<S extends z.ZodObject = z.ZodObject> {

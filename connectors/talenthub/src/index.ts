@@ -21,6 +21,7 @@ import {
   type FunctionName,
   type Job,
 } from './contract';
+import { CARD_META_KEY, type CardMeta } from '../cards/jobs/meta';
 import { html as jobsCardHtml } from './cards/jobs.generated';
 
 export { CONTRACT_VERSION } from './contract';
@@ -62,8 +63,8 @@ function withLink(job: Job, webUrl: string) {
   return { ...job, link: webUrl };
 }
 
-function answer(data: Record<string, unknown>) {
-  return { text: JSON.stringify(data), data };
+function answer(data: Record<string, unknown>, card?: CardMeta) {
+  return { text: JSON.stringify(data), data, ...(card ? { meta: { [CARD_META_KEY]: card } } : {}) };
 }
 
 /** The card shown with the job-list tools in a client that supports MCP Apps. */
@@ -96,7 +97,7 @@ function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition
       async handler(args, context) {
         const { call, webUrl } = state();
         const data = await call('mcp_listJobs', context.identity.email, args);
-        return answer({ jobs: data.jobs.map((job) => withLink(job, webUrl)) });
+        return answer({ jobs: data.jobs.map((job) => withLink(job, webUrl)) }, { mode: { kind: 'jobs' }, link: webUrl });
       },
     }),
     defineTool({
@@ -125,7 +126,10 @@ function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition
       async handler(args, context) {
         const { call, webUrl } = state();
         const data = await call('mcp_overdueJobs', context.identity.email, args);
-        return answer({ jobs: data.jobs.map((job) => withLink(job, webUrl)) });
+        return answer(
+          { jobs: data.jobs.map((job) => withLink(job, webUrl)) },
+          { mode: { kind: 'overdue', withinDays: args.withinDays }, link: webUrl },
+        );
       },
     }),
     defineTool({

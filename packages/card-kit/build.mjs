@@ -4,7 +4,7 @@
 // imports are bundled into one script, which replaces the <!-- card-script --> line of card.html. The page is
 // written as connectors/<connector>/src/cards/<name>.generated.ts, exporting `html`, so the hub bundle carries it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -49,7 +49,12 @@ async function buildCard({ connector, name, dir }) {
   return { card: `${connector}/${name}`, bytes: new TextEncoder().encode(html).length };
 }
 
-for (const card of cardFolders()) {
-  const built = await buildCard(card);
-  console.log(`card ${built.card}: ${built.bytes} bytes`);
+/** Builds every card; the hub build, the test setup and `pnpm cards` all call it. */
+export async function buildCards({ quiet = false } = {}) {
+  for (const card of cardFolders()) {
+    const built = await buildCard(card);
+    if (!quiet) console.log(`card ${built.card}: ${built.bytes} bytes`);
+  }
 }
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) await buildCards();
