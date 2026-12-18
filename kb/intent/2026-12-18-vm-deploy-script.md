@@ -4,6 +4,7 @@ description: "One shell script to build, update, check and roll back the hub on 
 type: task
 focus: P1
 jira: SAPP-31202
+spec: kb/specs/2026-12-18-vm-deploy-script.md
 ---
 
 # VM deploy script
