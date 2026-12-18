@@ -10,16 +10,18 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - Connectors are listed in `connectors/registry`: `example` (tool `example_ping`) and `talenthub` (four read tools).
 - MCP App cards: a connector may serve `ui://<id>/<name>.html` pages; `packages/card-kit` builds `connectors/*/cards/*` into one HTML each.
 - `talenthub` shows the job card with `talenthub_list_jobs` and `talenthub_overdue_jobs`; the other two tools answer as text.
+- A connector may add tools and cards per caller (`extras`); `talenthub` uses it for mini apps, one per TalentHub screen the caller's role allows (`kb/specs/2026-12-18-talenthub-mini-apps.md`).
 - `HUB_CONNECTORS` lists the served connectors explicitly; each reads its settings at start (`configure`), missing ones stop the hub.
 - `talenthub` calls TalentHub's `mcp_*` Apps Script functions via `packages/google` (Apps Script API, system account).
 - The `mcp_*` functions TalentHub must provide: `connectors/talenthub/CONTRACT.md` (version 1).
 - The hub ships as one bundled file in a container (`deploy/`); CI checks, builds and smoke-tests the container.
 - On a VM, `deploy/vm.sh` deploys a git version, checks `/healthz`, rolls back and shows status and logs (`kb/specs/2026-12-18-vm-deploy-script.md`).
-- Specs: `kb/specs/2026-12-17-hub-scaffold.md`, `kb/specs/2026-12-17-talenthub-read.md`, `kb/specs/2026-12-18-talenthub-jobs-card.md`; plan: `kb/plans/2026-12-17-mcp-hub-khung-va-talenthub.md`.
+- Specs: `kb/specs/` (hub scaffold, TalentHub read, job card, VM deploy script, mini apps); plan: `kb/plans/2026-12-17-mcp-hub-khung-va-talenthub.md`.
 
 ## Missing / switched off
 
-- `talenthub` has run against a TalentHub test copy only; it is not enabled in any deployment.
+- `talenthub` runs against a TalentHub test copy only.
+- TalentHub does not provide the mini app functions yet (`mcp_listMiniApps`, `mcp_miniAppPage`, `mcp_miniAppData`): until it does, nobody sees a mini app.
 - No OIDC identity, no write tools.
-- Not deployed to a server yet.
+- Deployed by hand on one IT VM, reachable on the LAN; no reverse proxy or HTTPS.
 - Process gates of vibemaestro: not installed.

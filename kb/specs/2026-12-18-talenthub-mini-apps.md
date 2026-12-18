@@ -42,9 +42,9 @@ a change on TalentHub shows within 5 minutes; the first screen is Overview.
 4. When the host reads a screen's page, then it gets TalentHub's HTML with the hub's bridge added, as a single document → AC2
 5. When the page asks for its data, then the hub calls TalentHub's data call for that screen as the requesting person and returns the result to the page → AC2, AC4
 6. When TalentHub adds, removes or changes a screen, then the list and page show the change at the latest 5 minutes later, with the hub still running → AC3
-7. When a person opens or asks data for a screen not in their own list (by name, or by a crafted id), then they get a "no permission" message and TalentHub is not asked for that screen's data → AC4
+7. When a person opens or asks data for a screen not in their own list (by name, or by a crafted id), then they get a "no permission" message (for its page, a hub page saying so) and TalentHub is not asked for that screen's data → AC4
 8. When TalentHub refuses a data call, then the person sees its no-permission message, not an error code → AC4
-9. When TalentHub times out or fails while the list or a page was fetched before, then the last good copy is used; when there is none, then the list holds no mini app and a page read returns a clear error the host shows as text → AC5
+9. When TalentHub times out or fails while the list or a page was fetched before, then the last good copy is used; when there is none, then the list holds no mini app and a page read gets a hub page that says TalentHub is not answering (learned while coding: a page, not an error, so the frame is never blank) → AC5
 10. When the page's data call fails, then the page shows a readable message in place of the data → AC5
 11. When the Overview mini app is opened in the local test host against the test copy, then it shows TalentHub's numbers for that person → AC2
 
@@ -54,7 +54,7 @@ a change on TalentHub shows within 5 minutes; the first screen is Overview.
 - A list from TalentHub that is malformed: duplicate ids, missing title, wrong types, 1000 entries: bad entries dropped, the rest kept, the size capped.
 - A page that is empty, not HTML, over 1 MB, or holds a `</script>` that could break the injected bridge.
 - Two people listing at the same moment: one person's cached list never served to the other.
-- A cache filled while TalentHub is down: an error is never cached as an empty list for 5 minutes.
+- A cache filled while TalentHub is down: an error is never cached as an empty list for 5 minutes; after a failure TalentHub is asked again at most every 30 seconds per person or page (learned while coding: a TalentHub without the calls must not slow every listing).
 - A role removed in TalentHub: data refused at once even while the cached list still shows the screen.
 - A data call whose arguments carry an `email` field: ignored, the header identity wins.
 - A tool name for a screen colliding with an existing tool name.
@@ -62,6 +62,8 @@ a change on TalentHub shows within 5 minutes; the first screen is Overview.
 - Many people opening at once: TalentHub calls stay within the concurrency limit already in place.
 
 ## To clarify
+
+- Criterion 11 waits for the TalentHub side: until TalentHub provides the three calls, the chain is proven against a fake TalentHub only.
 
 - Whether Copilot reads the tool list per person (asked of the Copilot owner). Recommendation: no change to this spec either way; criterion 7 is the safety net.
 - The TalentHub-side intent must agree on the exact names and shapes of the three calls. Recommendation: the hub writes them as a contract in this PR's plan and the TalentHub intent links to it, as with the existing read calls.

@@ -21,6 +21,13 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Job ids as TalentHub writes them, like JOB-THU-BCS-01. */
 export const JOB_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
+/** A screen's id, like "overview": it becomes part of a tool name and a page address, so it is kept plain. */
+export const APP_ID_PATTERN = /^[a-z][a-z0-9-]{0,30}$/;
+/** A screen's data action, like "load" or "byDivision". */
+export const APP_ACTION_PATTERN = /^[a-z][A-Za-z0-9_-]{0,39}$/;
+/** The largest parameters a page may send with one action, as JSON text. */
+export const MAX_APP_PARAMS_CHARS = 10_000;
+
 export const jobSchema = z.object({
   jobId: z.string().min(1),
   title: z.string(),
@@ -63,6 +70,25 @@ export const functions = {
         }),
       ),
     }),
+  },
+  /** The screens the caller may use as mini apps. Entries are checked one by one by the hub (see apps.ts). */
+  mcp_listMiniApps: {
+    args: z.object({}),
+    data: z.object({ apps: z.array(z.unknown()) }),
+  },
+  /** The page of one screen: one self-contained HTML document, the same for every caller, holding no data. */
+  mcp_miniAppPage: {
+    args: z.object({ appId: z.string().regex(APP_ID_PATTERN) }),
+    data: z.object({ html: z.string() }),
+  },
+  /** One data action of one screen, within the caller's rights. "load" is the action a screen opens with. */
+  mcp_miniAppData: {
+    args: z.object({
+      appId: z.string().regex(APP_ID_PATTERN),
+      action: z.string().regex(APP_ACTION_PATTERN),
+      params: z.record(z.string(), z.unknown()).refine((p) => JSON.stringify(p).length <= MAX_APP_PARAMS_CHARS),
+    }),
+    data: z.record(z.string(), z.unknown()),
   },
 } as const;
 

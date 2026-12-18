@@ -29,6 +29,22 @@ The card's source is `cards/jobs/`: `card.html`, `main.ts` (entry), `card.ts` (w
 (drawing) and `meta.ts` (the `_meta` shape, shared with the tools). `pnpm cards` builds it; the hub build and the test
 setup build it too.
 
+## Mini apps
+
+Each TalentHub screen a person may use is also a mini app: a tool `talenthub_screen_<id>` whose card is the screen's
+own page, `ui://talenthub/screen-<id>.html`. TalentHub decides the screens and writes the pages; the connector
+(`src/apps.ts`) only:
+
+- lists, per signed-in person, the screens `mcp_listMiniApps` gives them, and nothing for a person with no role;
+- serves a screen's page from `mcp_miniAppPage` with its bridge (`cards/app-bridge/`) added first in `<head>`;
+- opens a screen with its `load` data, and passes the page's own data calls, through the tool
+  `talenthub_mini_app_data` that only pages may call, to `mcp_miniAppData` as the signed-in person;
+- refuses a screen that is not in the person's list before asking TalentHub, in plain words;
+- keeps the list per person and the page per screen for `TALENTHUB_APPS_CACHE_SECONDS`; while TalentHub fails it uses
+  the last good copy, and with none it lists no screen and shows a message page in place of the screen.
+
+The functions and the `window.sappHub` interface a page uses are in [CONTRACT.md](CONTRACT.md#mini-apps).
+
 ## Settings
 
 Needed only when the connector is enabled; the hub refuses to start without them.
@@ -42,6 +58,7 @@ Needed only when the connector is enabled; the hub refuses to start without them
 | `TALENTHUB_DEV_MODE` | `false` | `true` runs the latest saved code instead of the deployment (script owner only) |
 | `TALENTHUB_TIMEOUT_MS` | `30000` | Time limit of one call |
 | `TALENTHUB_CACHE_SECONDS` | `30` | How long one user's identical read is served from memory; `0` turns it off |
+| `TALENTHUB_APPS_CACHE_SECONDS` | `300` | How long a person's mini app list and a mini app's page are kept, 10–3600; while TalentHub fails, the last good copy is used |
 
 ## Errors
 

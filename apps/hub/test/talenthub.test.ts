@@ -99,8 +99,8 @@ describe('talenthub through the hub', () => {
     expect(page.text.match(/<script>/g)).toHaveLength(1);
     // Nothing fetched from elsewhere: no external script, stylesheet, font or import.
     expect(page.text).not.toMatch(/<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:/i);
-    // Reading the card never calls TalentHub.
-    expect(calls).toEqual([]);
+    // Only listing asks TalentHub, for the caller's mini apps; reading the job card does not.
+    expect(calls).toEqual([[{ version: 1, caller: 'hm.one@sapp.edu.vn', args: {} }]]);
   });
 
   it('keeps the text answer of a job-list tool as before, and gives the card its mode and link in _meta', async () => {

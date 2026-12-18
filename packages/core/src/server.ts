@@ -2,7 +2,7 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@model
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { AuditLog } from './audit';
-import type { Connector, ToolDefinition } from './connector';
+import { acceptExtras, type CardDefinition, type Connector, type ConnectorExtras, type ToolDefinition } from './connector';
 import { describeError } from './errors';
 import type { Identity } from './identity';
 import type { Limiter } from './limits';
@@ -82,20 +82,91 @@ function toolCalls(body: unknown, known: ReadonlySet<string>): { key: string; na
   });
 }
 
-export function createConnectorServer(connector: Connector, identity: Identity, deps: ServerDependencies): ConnectorServer {
+/** Methods whose answer depends on a connector's extras. */
+const EXTRAS_METHODS = new Set(['tools/list', 'resources/list', 'resources/read', 'resources/templates/list']);
+
+function messagesOf(body: unknown): { method?: unknown; params?: { name?: unknown; uri?: unknown } }[] {
+  return (Array.isArray(body) ? body : [body]).filter((m): m is object => typeof m === 'object' && m !== null);
+}
+
+/**
+ * The connector's extras for this caller, when the request needs them: it lists or reads tools or pages, or calls
+ * a tool or reads a page the connector does not define itself. Any other request (a call to a fixed tool) costs
+ * nothing. A failure counts as no extras. The connector's work runs under the same concurrency cap as tool calls.
+ */
+export async function loadExtras(
+  connector: Connector,
+  identity: Identity,
+  body: unknown,
+  deps: Pick<ServerDependencies, 'limiter'>,
+): Promise<ConnectorExtras | undefined> {
+  if (!connector.extras) return undefined;
+  const ownTools = new Set(connector.tools.map((tool) => tool.name));
+  const ownCards = new Set((connector.cards ?? []).map((card) => card.uri));
+  const calledTools: string[] = [];
+  const readResources: string[] = [];
+  let needed = false;
+  for (const message of messagesOf(body)) {
+    const { method, params } = message;
+    if (typeof method !== 'string') continue;
+    if (method === 'tools/call') {
+      if (typeof params?.name === 'string' && !ownTools.has(params.name)) {
+        calledTools.push(params.name);
+        needed = true;
+      }
+      continue;
+    }
+    if (!EXTRAS_METHODS.has(method)) continue;
+    if (method === 'resources/read') {
+      // Reading one of the connector's own cards needs nothing from it.
+      if (typeof params?.uri === 'string' && !ownCards.has(params.uri)) {
+        readResources.push(params.uri);
+        needed = true;
+      }
+      continue;
+    }
+    needed = true;
+  }
+  if (!needed) return undefined;
+  const extras = connector.extras;
+  try {
+    const found = await deps.limiter.run(() =>
+      extras({ identity, connectorId: connector.id, calledTools, readResources }),
+    );
+    return acceptExtras(connector, found);
+  } catch {
+    return undefined;
+  }
+}
+
+export function createConnectorServer(
+  connector: Connector,
+  identity: Identity,
+  deps: ServerDependencies,
+  extras?: ConnectorExtras,
+): ConnectorServer {
   const started = performance.now();
   // How many calls reached a handler, per request id and tool; a batch may repeat an id.
   const handled = new Map<string, number>();
-  const known = new Set(connector.tools.map((tool) => tool.name));
+  const tools = [...connector.tools, ...(extras?.tools ?? [])];
+  const cards: CardDefinition[] = [...(connector.cards ?? []), ...(extras?.cards ?? [])];
+  const known = new Set(tools.map((tool) => tool.name));
   const server = new McpServer({ name: `sapp-mcp-hub/${connector.id}`, title: connector.title, version: deps.version });
-  for (const card of connector.cards ?? []) {
+  for (const card of cards) {
     // The resource name is the page's file name, like "jobs.html": the uri itself is the identifier.
     const name = card.uri.slice(card.uri.lastIndexOf('/') + 1);
-    registerAppResource(server, name, card.uri, { title: card.title, description: card.description }, () => ({
-      contents: [{ uri: card.uri, mimeType: RESOURCE_MIME_TYPE, text: card.html }],
+    const page = card.html;
+    registerAppResource(server, name, card.uri, { title: card.title, description: card.description }, async () => ({
+      contents: [
+        {
+          uri: card.uri,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: typeof page === 'string' ? page : await deps.limiter.run(page),
+        },
+      ],
     }));
   }
-  for (const tool of connector.tools) {
+  for (const tool of tools) {
     const config = {
       title: tool.title,
       description: tool.description,
@@ -107,8 +178,12 @@ export function createConnectorServer(connector: Connector, identity: Identity, 
       handled.set(key, (handled.get(key) ?? 0) + 1);
       return runTool(connector, tool, args, identity, deps);
     };
-    if (tool.card === undefined) server.registerTool(tool.name, config, handler);
-    else registerAppTool(server, tool.name, { ...config, _meta: { ui: { resourceUri: tool.card } } }, handler);
+    const ui = {
+      ...(tool.card !== undefined ? { resourceUri: tool.card } : {}),
+      ...(tool.visibility !== undefined ? { visibility: [...tool.visibility] } : {}),
+    };
+    if (Object.keys(ui).length === 0) server.registerTool(tool.name, config, handler);
+    else registerAppTool(server, tool.name, { ...config, _meta: { ui } }, handler);
   }
   return {
     server,
