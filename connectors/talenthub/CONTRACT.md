@@ -84,6 +84,53 @@ with `d.toISOString()`. One value in another format makes the whole answer count
 - `data`: `{ "items": [ { "approvalId": string, "kind": string, "jobId": string | null, "title": string, "createdAt": ISO 8601 date-time with offset, like "2026-12-16T03:00:00Z" } ] }`:
   rows of `hang_duyet` waiting for a decision that the caller is allowed to decide.
 
+## Mini apps
+
+A mini app is one TalentHub screen shown inside Copilot. TalentHub decides which screens a caller has and writes each
+screen's page; the hub lists them per caller, serves the pages and passes their data calls on. Every function below
+checks the caller's role itself: the hub's own checks only save a call.
+
+A screen id matches `^[a-z][a-z0-9-]{0,30}$`, like `overview` or `approval-center`, and never changes once in use: it
+becomes the tool `talenthub_screen_<id with - as _>` and the page `ui://talenthub/screen-<id>.html`.
+
+### `mcp_listMiniApps`
+
+- `args`: `{}`.
+- `data`: `{ "apps": [ { "id": string, "title": string, "description"?: string } ] }`: the screens the caller may open,
+  in the order to show them. The title (≤ 80 characters) and description (≤ 500) are read by people and by the assistant.
+- A caller with no role answers `NO_PERMISSION`, or an empty list: both mean no mini app.
+- The hub drops an entry with a bad id, a blank title or an id already listed, keeps at most 50, and keeps the list
+  for 5 minutes (`TALENTHUB_APPS_CACHE_SECONDS`): a screen added or removed shows within that time.
+
+### `mcp_miniAppPage`
+
+- `args`: `{ "appId": string }`.
+- `data`: `{ "html": string }`: one self-contained HTML document of at most 1 MB, starting with `<`.
+- The page is **the same for every caller and holds no data**: the hub keeps it per screen for 5 minutes and serves it to
+  everyone who has the screen. Data comes only through `mcp_miniAppData`.
+- The page runs in Copilot's sandboxed frame, not in Apps Script: `google.script.run` does not exist there, and nothing
+  can be loaded from another address. CSS, scripts and images go inside the page (HtmlService's `include()` pattern can
+  build it).
+- The hub adds its bridge as the first thing in `<head>`; the page talks to the hub only through `window.sappHub`:
+
+  | Member | What it does |
+  |---|---|
+  | `sappHub.app` | The screen's id. |
+  | `sappHub.onData(fn)` | `fn(data)` with the `load` result the screen opened with; called at once if it has arrived. |
+  | `sappHub.onError(fn)` | `fn(message)` with a message a person can read, when opening or connecting failed. |
+  | `sappHub.call(action, params)` | Runs `mcp_miniAppData` with that action as the signed-in person; resolves with its `data`, rejects with an `Error` whose message can be shown as is. |
+  | `sappHub.openLink(url)` | Asks Copilot to open a link, such as the TalentHub web app; resolves `false` when it would not. |
+
+### `mcp_miniAppData`
+
+- `args`: `{ "appId": string, "action": string, "params": object }`; `action` matches `^[a-z][A-Za-z0-9_-]{0,39}$`,
+  `params` is at most 10 000 characters as JSON. `load` is the action a screen opens with, with `params` `{}`.
+- `data`: any JSON object, the data of that action within the caller's rights. It is passed to the page, and the `load`
+  result also to the assistant: it never holds a candidate's name, email, phone, CV or CV link.
+- Use `caller` for identity, never a field of `params`: `params` comes from the page and may hold anything.
+- The hub sends this only for a screen in the caller's own list, and never keeps the answer: a role removed in
+  TalentHub is refused on the next call.
+
 ## Trial: `mcp_renderPage`
 
 Outside version 1: a trial the hub serves only when `TALENTHUB_PAGE_TRIAL=true`. It takes the same call shape and

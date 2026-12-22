@@ -2,6 +2,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import {
   CONNECTOR_ID_PATTERN,
   createConnectorServer,
+  loadExtras,
   type AuditLog,
   type Connector,
   type IdentityResolver,
@@ -57,11 +58,9 @@ export function createHubApp(options: HubOptions): Express {
     },
     express.json({ limit: options.bodyLimit ?? '1mb' }),
     async (req, res) => {
-      const { server, auditRefusedCalls } = createConnectorServer(
-        res.locals.connector as Connector,
-        res.locals.identity,
-        options,
-      );
+      const connector = res.locals.connector as Connector;
+      const extras = await loadExtras(connector, res.locals.identity, req.body, options);
+      const { server, auditRefusedCalls } = createConnectorServer(connector, res.locals.identity, options, extras);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on('close', () => {
         void transport.close();

@@ -17,17 +17,17 @@ import {
   JOB_ID_PATTERN,
   UNCACHED_FUNCTIONS,
   type ContractRequest,
-  type FunctionArgs,
   type FunctionData,
-  type FunctionName,
   type Job,
 } from './contract';
+import { miniApps, type Call } from './apps';
 import { CARD_META_KEY, type CardMeta } from '../cards/jobs/meta';
 import { PAGE_META_KEY, type PageMeta } from '../cards/page/meta';
 import { html as jobsCardHtml } from './cards/jobs.generated';
 import { html as pageCardHtml } from './cards/page.generated';
 
 export { CONTRACT_VERSION } from './contract';
+export { APP_DATA_TOOL, screenToolName, screenUri } from './apps';
 
 export interface TalentHubDependencies {
   client: AppsScriptClient;
@@ -35,12 +35,14 @@ export interface TalentHubDependencies {
   webUrl: string;
   /** How long one user's identical read is served from memory; 0 turns the cache off. */
   cacheMs: number;
+  /** How long a caller's mini app list and a mini app's page are kept; 5 minutes when left out. */
+  appsCacheMs?: number;
   /** Serves the trial page tool, which shows the TalentHub page with its candidate data in a card. Off by default. */
   pageTrial?: boolean;
   now?: () => number;
 }
 
-type Call = <F extends FunctionName>(fn: F, caller: string, args: FunctionArgs<F>) => Promise<FunctionData<F>>;
+const DEFAULT_APPS_CACHE_MS = 5 * 60 * 1000;
 
 /** Calls one TalentHub function and checks its answer against the contract. */
 export function talentHubCaller(deps: TalentHubDependencies): Call {
@@ -203,7 +205,8 @@ const META = {
 /** A TalentHub connector with its dependencies given, for tests and other wiring. */
 export function createTalentHubConnector(deps: TalentHubDependencies): Connector {
   const state = { call: talentHubCaller(deps), webUrl: deps.webUrl };
-  const all = defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state) });
+  const extras = miniApps({ call: state.call, cacheMs: deps.appsCacheMs ?? DEFAULT_APPS_CACHE_MS, now: deps.now });
+  const all = defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state), extras });
   return { ...all, ...served(all, deps.pageTrial === true) };
 }
 
@@ -220,6 +223,7 @@ const settingsSchema = z.object({
   TALENTHUB_DEV_MODE: optional(z.enum(['true', 'false']).default('false')),
   TALENTHUB_TIMEOUT_MS: optional(z.coerce.number().int().min(1000).max(120_000).default(30_000)),
   TALENTHUB_CACHE_SECONDS: optional(z.coerce.number().int().min(0).max(600).default(30)),
+  TALENTHUB_APPS_CACHE_SECONDS: optional(z.coerce.number().int().min(10).max(3600).default(300)),
   TALENTHUB_PAGE_TRIAL: optional(z.enum(['true', 'false']).default('false')),
 });
 
@@ -242,7 +246,7 @@ export function readTalentHubSettings(env: Environment): TalentHubSettings {
 export function configurableTalentHubConnector(
   makeClient: (options: AppsScriptClientOptions) => AppsScriptClient = appsScriptClient,
 ): Connector {
-  let configured: { call: Call; webUrl: string } | undefined;
+  let configured: { call: Call; webUrl: string; extras: NonNullable<Connector['extras']> } | undefined;
   let pageTrial = false;
   const all = defineConnector({
     ...META,
@@ -251,11 +255,16 @@ export function configurableTalentHubConnector(
       if (!configured) throw new HubError('UPSTREAM_FAILED');
       return configured;
     }),
+    async extras(request) {
+      // Not configured: no mini apps, and the fixed tools say TalentHub is unavailable.
+      return configured ? configured.extras(request) : { tools: [], cards: [] };
+    },
   });
   return {
     id: all.id,
     title: all.title,
     description: all.description,
+    extras: all.extras,
     // Read on every request, after configure: the trial tool and its card appear only when the setting turns them on.
     get tools() {
       return served(all, pageTrial).tools;
@@ -275,9 +284,11 @@ export function configurableTalentHubConnector(
         devMode: settings.TALENTHUB_DEV_MODE === 'true',
         timeoutMs: settings.TALENTHUB_TIMEOUT_MS,
       });
+      const call = talentHubCaller({ client, webUrl: settings.TALENTHUB_WEB_URL, cacheMs: settings.TALENTHUB_CACHE_SECONDS * 1000 });
       configured = {
-        call: talentHubCaller({ client, webUrl: settings.TALENTHUB_WEB_URL, cacheMs: settings.TALENTHUB_CACHE_SECONDS * 1000 }),
+        call,
         webUrl: settings.TALENTHUB_WEB_URL,
+        extras: miniApps({ call, cacheMs: settings.TALENTHUB_APPS_CACHE_SECONDS * 1000 }),
       };
       pageTrial = settings.TALENTHUB_PAGE_TRIAL === 'true';
     },

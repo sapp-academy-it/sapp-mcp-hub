@@ -64,7 +64,8 @@ describe('talenthub page trial through the hub', () => {
     expect(card.mimeType).toBe('text/html;profile=mcp-app');
     expect(card.text).toContain('<main id="card"');
     expect(card.text).not.toMatch(/<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:/i);
-    expect(calls).toEqual([]);
+    // Listing asks TalentHub for the caller's mini apps; it never fetches the page.
+    expect(calls.filter((c) => c.fn === 'mcp_renderPage')).toEqual([]);
   });
 
   it('lists neither the tool nor its card when the trial is off', async () => {

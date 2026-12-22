@@ -1,5 +1,6 @@
 export { jsonAuditLog, type AuditEntry, type AuditLog } from './audit';
 export {
+  acceptExtras,
   configureConnectors,
   cardUriPattern,
   CONNECTOR_ID_PATTERN,
@@ -9,6 +10,8 @@ export {
   selectConnectors,
   type CardDefinition,
   type Connector,
+  type ConnectorExtras,
+  type ExtrasRequest,
   type Environment,
   type ToolContext,
   type ToolDefinition,
@@ -26,4 +29,4 @@ export {
   type IdentityResolver,
 } from './identity';
 export { concurrencyLimiter, ttlCache, type Limiter, type TtlCache } from './limits';
-export { createConnectorServer, runTool, type ConnectorServer, type ServerDependencies } from './server';
+export { createConnectorServer, loadExtras, runTool, type ConnectorServer, type ServerDependencies } from './server';
