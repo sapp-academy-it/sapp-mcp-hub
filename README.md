@@ -50,6 +50,21 @@ docker compose -f deploy/compose.yaml up --build
 
 `deploy/librechat.mcp.example.yaml` shows the LibreChat entry for one connector.
 
+### Identifying the caller
+
+The hub accepts a request in one of two forms, which never mix:
+
+- **Two headers** (librechat.yaml): `X-Hub-Key: <HUB_SHARED_KEY>` and `X-User-Email: <email>`, the email filled per
+  user by LibreChat.
+- **One combined header**, for an MCP server created by hand in the LibreChat UI, which sets one fixed header:
+  `X-Hub-Key: <HUB_SHARED_KEY>:<email>`. The value is split at its last `:`. This form is used only when the request
+  has no `X-User-Email` header at all; with one, `X-Hub-Key` must be the plain key.
+
+In both forms the key must match and the email must belong to `HUB_ALLOWED_EMAIL_DOMAIN`, or the hub answers 401.
+
+The combined header is meant for testing. Whoever types it into the UI learns the shared key, LibreChat stores it,
+and every call through that server runs as the one fixed email, even when the server is shared with other users.
+
 ## Deploying on a VM
 
 On a VM with git, Docker (compose plugin) and curl, a clone of this repo and a filled `deploy/.env` (`chmod 600`), run

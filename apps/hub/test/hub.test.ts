@@ -110,6 +110,15 @@ describe('MCP endpoint', () => {
     await client.close();
   });
 
+  it('serves a client that sends one combined key header, <key>:<email>, as that email', async () => {
+    const { base, audit } = await startHub();
+    const client = await connect(base, '/mcp/example', { 'x-hub-key': `${KEY}:${EMAIL}` });
+    const result = await client.callTool({ name: 'example_ping', arguments: { message: 'hi' } });
+    await client.close();
+    expect(result.content).toEqual([{ type: 'text', text: 'pong from example for ta.lead@sapp.edu.vn' }]);
+    expect(audit.map((entry) => entry.user)).toEqual([EMAIL]);
+  });
+
   it('gives a connector without cards no MCP Apps meta and no resources', async () => {
     const { base } = await startHub();
     const client = await connect(base, '/mcp/example');
@@ -153,6 +162,9 @@ describe('MCP endpoint', () => {
     ['no email', { 'x-hub-key': KEY }],
     ['an email of another domain', { 'x-hub-key': KEY, 'x-user-email': 'a@gmail.com' }],
     ['a look-alike domain', { 'x-hub-key': KEY, 'x-user-email': 'a@sapp.edu.vn.evil.com' }],
+    ['a combined header with a wrong key', { 'x-hub-key': `wrong-key-0123456789abcdef:${EMAIL}` }],
+    ['a combined header of another domain', { 'x-hub-key': `${KEY}:a@gmail.com` }],
+    ['a combined header next to an email header', { 'x-hub-key': `${KEY}:${EMAIL}`, 'x-user-email': EMAIL }],
   ])('answers 401 and runs no tool with %s', async (_label, headers) => {
     const { base, audit } = await startHub();
     const res = await post(base, '/mcp/example', headers);

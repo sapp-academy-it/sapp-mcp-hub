@@ -37,8 +37,21 @@ function single(value: string | string[] | undefined): string | null {
 }
 
 /**
- * Identity from two headers: a shared key proving the request comes from the trusted client,
- * and the user's email that the client fills in.
+ * Splits a combined key header value, `<shared key>:<email>`, at its last `:`.
+ * An email never contains `:`, so a shared key that contains one still splits right.
+ */
+function splitCombined(value: string): { key: string; email: string } | null {
+  const at = value.lastIndexOf(':');
+  if (at < 0) return null;
+  return { key: value.slice(0, at), email: value.slice(at + 1) };
+}
+
+/**
+ * Identity from headers, in one of two forms that never mix:
+ * - two headers (librechat.yaml): the key header holds the shared key alone, the email header the user's email;
+ * - one header (an MCP server made in the LibreChat UI, which sets one fixed header): the key header holds
+ *   `<shared key>:<email>`. This form applies only when the email header is absent altogether.
+ * The shared key proves the request comes from the trusted client; the email is then checked the same way in both.
  */
 export function headerIdentity(options: HeaderIdentityOptions): IdentityResolver {
   if (options.sharedKey.length < MIN_SHARED_KEY_LENGTH) {
@@ -53,11 +66,23 @@ export function headerIdentity(options: HeaderIdentityOptions): IdentityResolver
 
   return {
     resolve(headers) {
-      const key = single(headers[keyHeader]);
-      // Compare digests so that keys of any length take the same time.
-      if (key === null || !timingSafeEqual(digest(key), expected)) return null;
+      const keyValue = single(headers[keyHeader]);
+      if (keyValue === null) return null;
 
-      const raw = single(headers[emailHeader]);
+      let key: string;
+      let raw: string | null;
+      if (headers[emailHeader] === undefined) {
+        const combined = splitCombined(keyValue);
+        if (combined === null) return null;
+        key = combined.key;
+        raw = combined.email;
+      } else {
+        key = keyValue;
+        raw = single(headers[emailHeader]);
+      }
+
+      // Compare digests so that keys of any length take the same time.
+      if (!timingSafeEqual(digest(key), expected)) return null;
       if (raw === null) return null;
       const email = raw.trim().toLowerCase();
       if (!EMAIL_PATTERN.test(email)) return null;

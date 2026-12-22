@@ -13,3 +13,6 @@ mcpServers:
     headers:
       X-Hub-Key: "${HUB_SHARED_KEY}"
       X-User-Email: "{{LIBRECHAT_USER_EMAIL}}"
+# An MCP server created in the LibreChat UI (for testing) sets one header instead, with no X-User-Email:
+#   X-Hub-Key: <HUB_SHARED_KEY>:<email>
+# Every call through it runs as that one email, and whoever types it learns the shared key.
