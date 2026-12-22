@@ -75,6 +75,7 @@ describe('headerIdentity', () => {
       ['a look-alike domain', `${KEY}:x@sapp.edu.vn.evil.com`],
       ['two @ in the email part', `${KEY}:a@b@sapp.edu.vn`],
       ['the header sent twice', [`${KEY}:a@sapp.edu.vn`, `${KEY}:a@sapp.edu.vn`]],
+      ['the header sent twice, joined by Node into one value', `${KEY}:a@sapp.edu.vn, ${KEY}:b@sapp.edu.vn`],
     ])('refuses %s', (_label, value) => {
       expect(resolver.resolve(only(value))).toBeNull();
     });
@@ -92,6 +93,7 @@ describe('headerIdentity', () => {
     it.each([
       ['empty', ''],
       ['sent twice', ['a@sapp.edu.vn', 'b@sapp.edu.vn']],
+      ['sent twice, joined by Node into one value', 'a@sapp.edu.vn, b@sapp.edu.vn'],
     ])('does not fall back to the combined form when the email header is %s', (_label, email) => {
       expect(resolver.resolve(headers(`${KEY}:ta.lead@sapp.edu.vn`, email))).toBeNull();
     });
