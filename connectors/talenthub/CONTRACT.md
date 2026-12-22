@@ -131,6 +131,17 @@ becomes the tool `talenthub_screen_<id with - as _>` and the page `ui://talenthu
 - The hub sends this only for a screen in the caller's own list, and never keeps the answer: a role removed in
   TalentHub is refused on the next call.
 
+## Trial: `mcp_renderPage`
+
+Outside version 1: a trial the hub serves only when `TALENTHUB_PAGE_TRIAL=true`. It takes the same call shape and
+answers with the same envelope and error codes.
+
+- `args`: `{}`.
+- `data`: `{ "html": string }`: the TalentHub web app page, built with the permissions of `caller`, 1 byte to 5 MiB
+  (5,242,880 bytes) of UTF-8. Other fields are dropped.
+- Unlike the functions above, the page holds candidate data. The hub shows it in a card only and never gives it to
+  the model; TalentHub refuses the call outside `che_do = THU`.
+
 ## Deployment on the TalentHub side
 
 1. Link the Apps Script project to the standard Google Cloud project of the hub's OAuth client; enable the Apps Script API there.

@@ -41,6 +41,13 @@ export const jobSchema = z.object({
 });
 export type Job = z.infer<typeof jobSchema>;
 
+/** The largest page `mcp_renderPage` may return; a larger one counts as a failure of TalentHub. */
+export const PAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
 export const functions = {
   mcp_listJobs: {
     args: z.object({ status: z.string().min(1).max(40).optional(), division: z.string().min(1).max(80).optional() }),
@@ -90,7 +97,31 @@ export const functions = {
     }),
     data: z.record(z.string(), z.unknown()),
   },
+  /**
+   * Trial, outside version 1: the TalentHub web app page built for the caller, shown in a card. The page holds
+   * candidate data, so it goes to the card only (see CONTRACT.md, "Trial: mcp_renderPage").
+   */
+  mcp_renderPage: {
+    args: z.object({}),
+    data: z.object({
+      html: z
+        .string()
+        .min(1)
+        .refine((html) => utf8Bytes(html) <= PAGE_MAX_BYTES),
+    }),
+  },
 } as const;
+
+/**
+ * Functions whose answers are never kept in the hub's read cache. The mini app list and page have their own cache
+ * (apps.ts), and a mini app data call must be refused as soon as TalentHub removes the caller's role.
+ */
+export const UNCACHED_FUNCTIONS: ReadonlySet<FunctionName> = new Set([
+  'mcp_renderPage',
+  'mcp_listMiniApps',
+  'mcp_miniAppPage',
+  'mcp_miniAppData',
+]);
 
 export type FunctionName = keyof typeof functions;
 export type FunctionArgs<F extends FunctionName> = z.input<(typeof functions)[F]['args']>;
