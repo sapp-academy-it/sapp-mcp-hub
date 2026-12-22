@@ -3,6 +3,7 @@ issue: 13
 description: "Accept one combined header (shared key + ':' + email) so an MCP server created in the LibreChat UI can call the hub"
 type: task
 focus: P1
+spec: kb/specs/2026-12-22-combined-hub-key.md
 ---
 
 # Combined hub key header for MCP servers created in the LibreChat UI
