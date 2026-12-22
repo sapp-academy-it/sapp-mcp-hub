@@ -3,6 +3,7 @@ issue: 11
 description: "Trial: show the TalentHub web app page (mcp_renderPage HTML, scoped to the caller) as an MCP App card in the chat"
 type: task
 focus: P1
+spec: kb/specs/2026-12-22-talenthub-page-card.md
 ---
 
 # TalentHub page card (trial, mcp_renderPage)
