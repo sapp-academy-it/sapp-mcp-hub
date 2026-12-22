@@ -2,7 +2,8 @@
 //
 // The page is TalentHub's own code. It runs in an iframe with `sandbox="allow-scripts"` only: no same origin, so it
 // cannot read or change this card's document; no top navigation, popups or forms. The card's MCP Apps connection
-// listens to `window.parent` only, so a message the page posts is not taken as the host's.
+// listens to `window.parent` only, so a message the page posts is not taken as the host's. A message the page posts to
+// `window.top` reaches the host itself, which must check its source (the MCP Apps host bridge does).
 
 import { safeLink, type CardResult } from '../jobs/render';
 import { readPageMeta } from './meta';

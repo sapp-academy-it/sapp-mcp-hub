@@ -37,12 +37,18 @@ setup build it too.
 user and shows the page TalentHub returns in the card `ui://talenthub/page.html`. The page holds candidate data the hub
 cannot filter, so it travels only under the `_meta` key `sapp/talenthub-page` (`{ html, link }`), which hosts give to
 the card and not to the model; the model gets one line with the TalentHub link, and the audit line holds no page. The
-answer is never cached. A page over 5 MB, empty or not text counts as `UPSTREAM_FAILED`.
+answer is never cached. A page over 5 MiB (5,242,880 bytes of UTF-8), empty or not text counts as `UPSTREAM_FAILED`.
 
 The card runs the page in an iframe with `sandbox="allow-scripts"` and `srcdoc`: the page's scripts run, but it has no
 same origin with the card, cannot navigate the chat, open popups or submit forms, and the card's MCP Apps connection
-takes messages from its host only. What needs `google.script.run` (buttons, loading more) does not work outside
-Google; the page shows the data embedded in it. The card's source is `cards/page/`.
+takes messages from the card's parent frame only. The page can still post a message straight to the host window
+(`window.top`): that is refused only by a host that checks each message's source against the card's frame, as the MCP
+Apps host bridge does. What needs `google.script.run` (buttons, loading more) does not work outside Google; the page
+shows the data embedded in it. The card's source is `cards/page/`.
+
+Not proven yet, needs a real host: whether a host's content security policy for cards lets a `srcdoc` frame load
+(without `frameDomains` the MCP Apps default is `frame-src 'none'`), and whether the host keeps `_meta` out of the
+model's context. The page's Google Fonts link is blocked by that policy; the page falls back to the system font.
 
 ## Settings
 

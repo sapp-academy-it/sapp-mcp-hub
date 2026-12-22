@@ -71,11 +71,13 @@ describe('talenthub page trial through the hub', () => {
     const { client } = await start(false);
     const { tools } = await client.listTools();
     const { resources } = await client.listResources();
-    const unknown = await client.callTool({ name: 'talenthub_open_page', arguments: {} }).catch(() => ({ isError: true }));
+    const unknown = await client
+      .callTool({ name: 'talenthub_open_page', arguments: {} })
+      .then((r) => JSON.stringify(r), (e: unknown) => String(e));
     await client.close();
     expect(tools.map((t) => t.name)).not.toContain('talenthub_open_page');
     expect(resources.map((r) => r.uri)).toEqual(['ui://talenthub/jobs.html']);
-    expect(unknown.isError).toBe(true);
+    expect(unknown).toBe('{"content":[{"type":"text","text":"MCP error -32602: Tool talenthub_open_page not found"}],"isError":true}');
   });
 
   it('asks TalentHub for the signed-in user, gives the model one line, and the page only in _meta', async () => {

@@ -67,5 +67,5 @@ Intent: kb/intent/2026-12-22-talenthub-page-card.md
    the current data; the other tools keep their cache.
 3. Switch. Recommendation: the tool is served only when a setting turns it on (off by default), because the page
    carries candidate data the hub cannot filter; turning it off removes the tool without a redeploy of TalentHub.
-4. Size limit. Recommendation: 5 MB of page; above it the answer counts as a failure, because a card host may stall
+4. Size limit. Recommendation: 5 MB (built as 5 MiB, 5,242,880 bytes of UTF-8) of page; above it the answer counts as a failure, because a card host may stall
    on a larger document; the page's real size is not measured yet (TalentHub logs it in `nhat_ky` on each call).

@@ -90,8 +90,8 @@ Outside version 1: a trial the hub serves only when `TALENTHUB_PAGE_TRIAL=true`.
 answers with the same envelope and error codes.
 
 - `args`: `{}`.
-- `data`: `{ "html": string }`: the TalentHub web app page, built with the permissions of `caller`, 1 byte to 5 MB of
-  UTF-8. Other fields are dropped.
+- `data`: `{ "html": string }`: the TalentHub web app page, built with the permissions of `caller`, 1 byte to 5 MiB
+  (5,242,880 bytes) of UTF-8. Other fields are dropped.
 - Unlike the functions above, the page holds candidate data. The hub shows it in a card only and never gives it to
   the model; TalentHub refuses the call outside `che_do = THU`.
 

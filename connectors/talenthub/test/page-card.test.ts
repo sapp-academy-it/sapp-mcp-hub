@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startPageCard, type PageCardApp } from '../cards/page/card';
 import { renderLinkFailed, renderPage } from '../cards/page/render';
@@ -36,7 +37,7 @@ describe('page card rendering', () => {
   it('never parses the page into the card: markup and scripts in it create no element of the card', () => {
     const hostile =
       '<script>window.parent.postMessage({jsonrpc:"2.0",method:"ui/open-link"},"*");top.location="https://evil.example"</script>' +
-      '</script><iframe src="https://evil.example"></iframe><img src=x onerror="parent.document.body.innerHTML=1">';
+      '</script><iframe srcdoc="<p>x</p>"></iframe><img src=x onerror="parent.document.body.innerHTML=1">';
     draw(page(hostile));
     expect(root.querySelectorAll('script, img')).toHaveLength(0);
     expect(root.querySelectorAll('iframe')).toHaveLength(1);
@@ -115,6 +116,25 @@ describe('page card wiring', () => {
   it('adds no message listener of its own, so nothing the page posts reaches the card', async () => {
     await startPageCard(fakeApp(async () => undefined), root);
     expect(added).not.toContain('message');
+  });
+
+  it('with the real MCP Apps App, draws a result posted by its host and ignores the same message from another frame', async () => {
+    void startPageCard(new App({ name: 'talenthub-page-card', version: '1.0.0' }), root).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 10));
+    const message = (html: string) => ({
+      jsonrpc: '2.0',
+      method: 'ui/notifications/tool-result',
+      params: page(html),
+    });
+    // What the page in the sandboxed frame could send: the source is its own window, not the card's parent.
+    window.dispatchEvent(new MessageEvent('message', { data: message('<p>giả mạo</p>'), source: {} as Window }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(root.textContent).toBe('Đang mở trang TalentHub…');
+    expect(root.querySelector('iframe')).toBeNull();
+    // The host: the card's parent frame (here, in a test, the window itself).
+    window.dispatchEvent(new MessageEvent('message', { data: message('<p>thật</p>'), source: window.parent }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(root.querySelector('iframe')?.srcdoc).toBe('<p>thật</p>');
   });
 
   it('says the connection failed only when nothing is drawn yet', async () => {
