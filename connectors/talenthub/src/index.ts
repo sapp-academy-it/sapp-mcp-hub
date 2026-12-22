@@ -15,6 +15,7 @@ import {
   envelopeSchema,
   functions,
   JOB_ID_PATTERN,
+  UNCACHED_FUNCTIONS,
   type ContractRequest,
   type FunctionArgs,
   type FunctionData,
@@ -22,7 +23,9 @@ import {
   type Job,
 } from './contract';
 import { CARD_META_KEY, type CardMeta } from '../cards/jobs/meta';
+import { PAGE_META_KEY, type PageMeta } from '../cards/page/meta';
 import { html as jobsCardHtml } from './cards/jobs.generated';
+import { html as pageCardHtml } from './cards/page.generated';
 
 export { CONTRACT_VERSION } from './contract';
 
@@ -32,6 +35,8 @@ export interface TalentHubDependencies {
   webUrl: string;
   /** How long one user's identical read is served from memory; 0 turns the cache off. */
   cacheMs: number;
+  /** Serves the trial page tool, which shows the TalentHub page with its candidate data in a card. Off by default. */
+  pageTrial?: boolean;
   now?: () => number;
 }
 
@@ -42,7 +47,8 @@ export function talentHubCaller(deps: TalentHubDependencies): Call {
   const cache = ttlCache<unknown>(deps.cacheMs, deps.now);
   return async (fn, caller, args) => {
     const key = JSON.stringify([caller, fn, args]);
-    if (deps.cacheMs > 0) {
+    const cached = deps.cacheMs > 0 && !UNCACHED_FUNCTIONS.has(fn);
+    if (cached) {
       const hit = cache.get(key);
       if (hit !== undefined) return hit as FunctionData<typeof fn>;
     }
@@ -53,7 +59,7 @@ export function talentHubCaller(deps: TalentHubDependencies): Call {
     if (!answer.success) throw new HubError('UPSTREAM_FAILED');
     // TalentHub's own message is never shown: only its code, with the hub's text for it.
     if (!answer.data.ok) throw new HubError(answer.data.error.code);
-    if (deps.cacheMs > 0) cache.set(key, answer.data.data);
+    if (cached) cache.set(key, answer.data.data);
     return answer.data.data as FunctionData<typeof fn>;
   };
 }
@@ -70,12 +76,24 @@ function answer(data: Record<string, unknown>, card?: CardMeta) {
 /** The card shown with the job-list tools in a client that supports MCP Apps. */
 export const JOBS_CARD_URI = 'ui://talenthub/jobs.html';
 
+/** The trial card that shows the TalentHub page itself. */
+export const PAGE_CARD_URI = 'ui://talenthub/page.html';
+
+/** The trial tool: served only when the connector's page trial is on. */
+export const PAGE_TOOL = 'talenthub_open_page';
+
 const CARDS: CardDefinition[] = [
   {
     uri: JOBS_CARD_URI,
     title: 'Tin tuyển dụng TalentHub',
     description: 'Thẻ danh sách tin tuyển dụng, có nút mở TalentHub.',
     html: jobsCardHtml,
+  },
+  {
+    uri: PAGE_CARD_URI,
+    title: 'Trang TalentHub (bản thử)',
+    description: 'Thẻ hiện trang TalentHub theo quyền của người hỏi, chỉ để xem.',
+    html: pageCardHtml,
   },
 ];
 
@@ -144,7 +162,36 @@ function buildTools(state: () => { call: Call; webUrl: string }): ToolDefinition
         return answer({ items: data.items, link: webUrl });
       },
     }),
+    defineTool({
+      name: PAGE_TOOL,
+      title: 'Mở trang TalentHub',
+      card: PAGE_CARD_URI,
+      description:
+        'Bản thử: mở trang TalentHub ngay trong khung chat, đúng phạm vi người hỏi được xem trên TalentHub. Chỉ để xem; muốn thao tác thì mở TalentHub. Nội dung trang không được gửi cho trợ lý.',
+      readOnly: true,
+      inputSchema: z.object({}).strict(),
+      async handler(_args, context) {
+        const { call, webUrl } = state();
+        const page = await call('mcp_renderPage', context.identity.email, {});
+        // The page holds candidate data: it goes to the card in `_meta` only. The model gets one line and the link.
+        const meta: PageMeta = { html: page.html, link: webUrl };
+        return {
+          text: `Đã mở trang TalentHub trong khung chat (bản thử, chỉ xem). Địa chỉ TalentHub: ${webUrl}`,
+          data: { link: webUrl },
+          meta: { [PAGE_META_KEY]: meta },
+        };
+      },
+    }),
   ];
+}
+
+/** The tools and cards to serve: the trial page tool and its card only when the trial is on. */
+function served(all: Connector, pageTrial: boolean): Pick<Connector, 'tools' | 'cards'> {
+  if (pageTrial) return { tools: all.tools, cards: all.cards };
+  return {
+    tools: all.tools.filter((tool) => tool.name !== PAGE_TOOL),
+    cards: all.cards?.filter((card) => card.uri !== PAGE_CARD_URI),
+  };
 }
 
 const META = {
@@ -156,7 +203,8 @@ const META = {
 /** A TalentHub connector with its dependencies given, for tests and other wiring. */
 export function createTalentHubConnector(deps: TalentHubDependencies): Connector {
   const state = { call: talentHubCaller(deps), webUrl: deps.webUrl };
-  return defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state) });
+  const all = defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state) });
+  return { ...all, ...served(all, deps.pageTrial === true) };
 }
 
 // An empty variable counts as not set, so a blank line in .env takes the default instead of 0.
@@ -172,6 +220,7 @@ const settingsSchema = z.object({
   TALENTHUB_DEV_MODE: optional(z.enum(['true', 'false']).default('false')),
   TALENTHUB_TIMEOUT_MS: optional(z.coerce.number().int().min(1000).max(120_000).default(30_000)),
   TALENTHUB_CACHE_SECONDS: optional(z.coerce.number().int().min(0).max(600).default(30)),
+  TALENTHUB_PAGE_TRIAL: optional(z.enum(['true', 'false']).default('false')),
 });
 
 export type TalentHubSettings = z.output<typeof settingsSchema>;
@@ -194,17 +243,29 @@ export function configurableTalentHubConnector(
   makeClient: (options: AppsScriptClientOptions) => AppsScriptClient = appsScriptClient,
 ): Connector {
   let configured: { call: Call; webUrl: string } | undefined;
-  return {
-    ...defineConnector({
-      ...META,
-      cards: CARDS,
-      tools: buildTools(() => {
-        if (!configured) throw new HubError('UPSTREAM_FAILED');
-        return configured;
-      }),
+  let pageTrial = false;
+  const all = defineConnector({
+    ...META,
+    cards: CARDS,
+    tools: buildTools(() => {
+      if (!configured) throw new HubError('UPSTREAM_FAILED');
+      return configured;
     }),
+  });
+  return {
+    id: all.id,
+    title: all.title,
+    description: all.description,
+    // Read on every request, after configure: the trial tool and its card appear only when the setting turns them on.
+    get tools() {
+      return served(all, pageTrial).tools;
+    },
+    get cards() {
+      return served(all, pageTrial).cards;
+    },
     configure(env) {
       configured = undefined;
+      pageTrial = false;
       const settings = readTalentHubSettings(env);
       const client = makeClient({
         deploymentId: settings.TALENTHUB_DEPLOYMENT_ID,
@@ -218,6 +279,7 @@ export function configurableTalentHubConnector(
         call: talentHubCaller({ client, webUrl: settings.TALENTHUB_WEB_URL, cacheMs: settings.TALENTHUB_CACHE_SECONDS * 1000 }),
         webUrl: settings.TALENTHUB_WEB_URL,
       };
+      pageTrial = settings.TALENTHUB_PAGE_TRIAL === 'true';
     },
   };
 }

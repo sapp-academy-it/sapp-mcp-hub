@@ -8,10 +8,12 @@ Recruiting data from TalentHub, read only. Served at `/mcp/talenthub`.
 | `talenthub_job_overview` | `mcp_jobOverview` | One job and the number of applications per recruiting stage |
 | `talenthub_overdue_jobs` | `mcp_overdueJobs` | Open jobs past their due date or due within N days (default 7) |
 | `talenthub_pending_approvals` | `mcp_pendingApprovals` | Approval items waiting for the user |
+| `talenthub_open_page` (trial, off by default) | `mcp_renderPage` | The TalentHub web app page built for the user, shown in a card |
 
 The tools call TalentHub's Apps Script functions through the Apps Script API, as one system account, passing the
 signed-in user's email. TalentHub applies its own permissions; the connector holds no business rule. The functions it
-expects are described in [CONTRACT.md](CONTRACT.md). No candidate name, email, phone or CV is returned.
+expects are described in [CONTRACT.md](CONTRACT.md). The four read tools return no candidate name, email, phone or CV;
+the trial page tool is the exception described below.
 
 ## Card
 
@@ -29,6 +31,19 @@ The card's source is `cards/jobs/`: `card.html`, `main.ts` (entry), `card.ts` (w
 (drawing) and `meta.ts` (the `_meta` shape, shared with the tools). `pnpm cards` builds it; the hub build and the test
 setup build it too.
 
+## Trial: the TalentHub page card
+
+`talenthub_open_page` is served only when `TALENTHUB_PAGE_TRIAL=true`. It calls `mcp_renderPage` for the signed-in
+user and shows the page TalentHub returns in the card `ui://talenthub/page.html`. The page holds candidate data the hub
+cannot filter, so it travels only under the `_meta` key `sapp/talenthub-page` (`{ html, link }`), which hosts give to
+the card and not to the model; the model gets one line with the TalentHub link, and the audit line holds no page. The
+answer is never cached. A page over 5 MB, empty or not text counts as `UPSTREAM_FAILED`.
+
+The card runs the page in an iframe with `sandbox="allow-scripts"` and `srcdoc`: the page's scripts run, but it has no
+same origin with the card, cannot navigate the chat, open popups or submit forms, and the card's MCP Apps connection
+takes messages from its host only. What needs `google.script.run` (buttons, loading more) does not work outside
+Google; the page shows the data embedded in it. The card's source is `cards/page/`.
+
 ## Settings
 
 Needed only when the connector is enabled; the hub refuses to start without them.
@@ -42,6 +57,7 @@ Needed only when the connector is enabled; the hub refuses to start without them
 | `TALENTHUB_DEV_MODE` | `false` | `true` runs the latest saved code instead of the deployment (script owner only) |
 | `TALENTHUB_TIMEOUT_MS` | `30000` | Time limit of one call |
 | `TALENTHUB_CACHE_SECONDS` | `30` | How long one user's identical read is served from memory; `0` turns it off |
+| `TALENTHUB_PAGE_TRIAL` | `false` | `true` serves the trial page tool and its card |
 
 ## Errors
 
