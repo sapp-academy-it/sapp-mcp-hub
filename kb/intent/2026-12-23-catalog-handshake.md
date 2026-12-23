@@ -3,6 +3,7 @@ issue: 17
 description: "With the right shared key but no usable email, the hub still answers the MCP handshake and tool list, so a LibreChat UI server that sends the caller's identity can be created; every tool call still needs a valid email"
 type: task
 focus: P1
+spec: kb/specs/2026-12-23-catalog-handshake.md
 ---
 
 # Handshake and tool list without a resolved email
