@@ -2,6 +2,7 @@
 issue: 15
 description: "Buttons on the page shown by talenthub_open_page work: google.script.run goes through the card and a new app-only tool talenthub_page_action to TalentHub mcp_action"
 type: task
+spec: kb/specs/2026-12-23-talenthub-page-action.md
 focus: P1
 ---
 
