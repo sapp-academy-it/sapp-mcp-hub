@@ -1,6 +1,7 @@
 import type { ToolDefinition } from '@sapp-mcp-hub/core';
 import type { AppsScriptClient } from '@sapp-mcp-hub/google';
 import { describe, expect, it } from 'vitest';
+import { withoutShim } from './shim-helpers';
 import { configurableTalentHubConnector, createTalentHubConnector, readTalentHubSettings } from '../src/index';
 
 const WEB = 'https://talenthub.example/exec';
@@ -32,9 +33,12 @@ describe('talenthub_open_page (trial)', () => {
   it('gives the model one line with the link, keeps the page out of text and data, and puts it in _meta for the card', async () => {
     const t = connector(() => ok({ html: PAGE }));
     const result = await t.call();
-    expect(result.text).toBe(`Đã mở trang TalentHub trong khung chat (bản thử, chỉ xem). Địa chỉ TalentHub: ${WEB}`);
+    expect(result.text).toBe(`Đã mở trang TalentHub trong khung chat (bản thử). Địa chỉ TalentHub: ${WEB}`);
     expect(result.data).toEqual({ link: WEB });
-    expect(result.meta).toEqual({ 'sapp/talenthub-page': { html: PAGE, link: WEB } });
+    const meta = (result.meta as Record<string, { html: string; link: string }>)['sapp/talenthub-page']!;
+    expect(withoutShim(meta.html)).toBe(PAGE);
+    expect(meta.html.startsWith('<!DOCTYPE html><script>')).toBe(true);
+    expect(meta.link).toBe(WEB);
     expect(`${result.text}${JSON.stringify(result.data)}`).not.toContain('Nguyễn Văn A');
   });
 
@@ -65,7 +69,8 @@ describe('talenthub_open_page (trial)', () => {
 
   it('shows a page of several hundred KB, and treats one over 5 MB as a failure', async () => {
     const big = `<p>${'Tuyển dụng '.repeat(40_000)}</p>`; // about 480 KB of UTF-8
-    await expect(connector(() => ok({ html: big })).call()).resolves.toMatchObject({ meta: { 'sapp/talenthub-page': { html: big } } });
+    const shown = await connector(() => ok({ html: big })).call();
+    expect(withoutShim((shown.meta as Record<string, { html: string }>)['sapp/talenthub-page']!.html)).toBe(big);
     // 1.8 million three-byte characters: under 5 MB as UTF-16 code units, over it as UTF-8 bytes.
     const tooBig = 'ế'.repeat(1_800_000);
     await expect(connector(() => ok({ html: tooBig })).call()).rejects.toMatchObject({ code: 'UPSTREAM_FAILED' });
@@ -74,7 +79,7 @@ describe('talenthub_open_page (trial)', () => {
   it('keeps Vietnamese text and emoji of the page unchanged', async () => {
     const page = '<p>Chuyên viên tư vấn tuyển sinh 🎓 — Hà Nội</p>';
     const result = await connector(() => ok({ html: page })).call();
-    expect(result.meta).toEqual({ 'sapp/talenthub-page': { html: page, link: WEB } });
+    expect(withoutShim((result.meta as Record<string, { html: string }>)['sapp/talenthub-page']!.html)).toBe(page);
   });
 
   it.each(['NO_PERMISSION', 'INVALID_INPUT'])('passes TalentHub code %s on as the hub error of that code', async (code) => {
@@ -86,8 +91,9 @@ describe('talenthub_open_page (trial)', () => {
     const t = connector((_fn, params) => ok({ html: `<p>${(params[0] as { caller: string }).caller}</p>` }), { cacheMs: 60_000 });
     const [a, b] = await Promise.all([t.call({}, 'ta.one@sapp.edu.vn'), t.call({}, 'hm.one@sapp.edu.vn')]);
     await t.call({}, 'ta.one@sapp.edu.vn');
-    expect(a.meta).toEqual({ 'sapp/talenthub-page': { html: '<p>ta.one@sapp.edu.vn</p>', link: WEB } });
-    expect(b.meta).toEqual({ 'sapp/talenthub-page': { html: '<p>hm.one@sapp.edu.vn</p>', link: WEB } });
+    const htmlOf = (r: { meta?: unknown }) => withoutShim((r.meta as Record<string, { html: string }>)['sapp/talenthub-page']!.html);
+    expect(htmlOf(a)).toBe('<p>ta.one@sapp.edu.vn</p>');
+    expect(htmlOf(b)).toBe('<p>hm.one@sapp.edu.vn</p>');
     expect(t.calls).toHaveLength(3);
   });
 
@@ -110,7 +116,7 @@ describe('the page trial switch', () => {
     expect(names(off.tools)).toEqual(four);
     expect(off.cards?.map((c) => c.uri)).toEqual(['ui://talenthub/jobs.html']);
     const on = connector(() => ok({}), { pageTrial: true }).c;
-    expect(names(on.tools)).toEqual([...four, 'talenthub_open_page']);
+    expect(names(on.tools)).toEqual([...four, 'talenthub_open_page', 'talenthub_page_action']);
     expect(on.cards?.map((c) => c.uri)).toEqual(['ui://talenthub/jobs.html', 'ui://talenthub/page.html']);
   });
 

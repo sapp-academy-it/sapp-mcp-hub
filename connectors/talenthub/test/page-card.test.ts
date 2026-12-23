@@ -22,6 +22,9 @@ beforeEach(() => {
   opened = [];
 });
 
+// Message listeners of earlier cards stay on the window: emptying the card keeps them from finding its frame.
+afterEach(() => root.replaceChildren());
+
 describe('page card rendering', () => {
   it('puts the page in one frame whose sandbox allows scripts only, under a bar with the button', () => {
     draw(page(PAGE));
@@ -113,11 +116,6 @@ describe('page card wiring', () => {
     expect(root.querySelector('iframe')!.srcdoc).toBe('<p>hai</p>');
   });
 
-  it('adds no message listener of its own, so nothing the page posts reaches the card', async () => {
-    await startPageCard(fakeApp(async () => undefined), root);
-    expect(added).not.toContain('message');
-  });
-
   it('with the real MCP Apps App, draws a result posted by its host and ignores the same message from another frame', async () => {
     void startPageCard(new App({ name: 'talenthub-page-card', version: '1.0.0' }), root).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 10));
@@ -148,5 +146,104 @@ describe('page card wiring', () => {
     fail();
     await started;
     expect(root.querySelector('iframe')).not.toBeNull();
+  });
+});
+
+describe('page card actions (google.script.run from the page)', () => {
+  type Call = { name: string; arguments: unknown };
+  type Card = { ontoolresult: (result: unknown) => void };
+  const posted: { message: unknown; origin: string }[] = [];
+  const frameWindow = { postMessage: (message: unknown, origin: string) => posted.push({ message, origin }) };
+
+  function start(answer: (call: Call) => Promise<unknown>) {
+    posted.length = 0;
+    const calls: Call[] = [];
+    const app = {
+      ontoolresult: undefined,
+      connect: async () => undefined,
+      openLink: async () => ({}),
+      callServerTool: (call: Call) => {
+        calls.push(call);
+        return answer(call);
+      },
+    } as unknown as PageCardApp;
+    void startPageCard(app, root);
+    (app as unknown as Card).ontoolresult(page(PAGE));
+    // happy-dom gives a srcdoc frame no window of its own: this one stands in for the frame's.
+    const frame = root.querySelector('iframe')!;
+    Object.defineProperty(frame, 'contentWindow', { value: frameWindow, configurable: true });
+    const send = (data: unknown, ...from: unknown[]) => {
+      const source = from.length > 0 ? from[0] : frameWindow;
+      window.dispatchEvent(new MessageEvent('message', { data, source: source as Window }));
+      return new Promise((r) => setTimeout(r, 5));
+    };
+    return { app: app as unknown as Card, calls, send };
+  }
+  const request = { sappHubAction: true, id: 4, fn: 'apiLuuDon', params: [{ id: 7 }] };
+
+  it('runs a call from its own frame through the action tool and posts the result back to that frame', async () => {
+    const t = start(async () => ({ structuredContent: { result: { saved: 3 } }, content: [] }));
+    await t.send(request);
+    expect(t.calls).toEqual([{ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ id: 7 }] } }]);
+    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: true, result: { saved: 3 } }, origin: '*' }]);
+  });
+
+  it('posts the hub\'s message as the failure when the tool refuses', async () => {
+    const refused = start(async () => ({ isError: true, content: [{ type: 'text', text: 'Ứng viên đã được chuyển bước.' }] }));
+    await refused.send(request);
+    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Ứng viên đã được chuyển bước.' }, origin: '*' }]);
+  });
+
+  it('posts a plain message as the failure when the host call itself fails, never the error text', async () => {
+    const broken = start(() => Promise.reject(new Error('socket hang up')));
+    await broken.send(request);
+    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Không thực hiện được thao tác trên TalentHub.' }, origin: '*' }]);
+  });
+
+  it('ignores a message whose source is not the frame: the host, another frame, or nothing', async () => {
+    const t = start(async () => ({ structuredContent: { result: 1 }, content: [] }));
+    for (const source of [window.parent, {}, null, undefined]) await t.send(request, source);
+    expect(t.calls).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
+  it.each([
+    ['no marker', { id: 4, fn: 'apiX', params: [] }],
+    ['a marker that is not true', { ...request, sappHubAction: 'true' }],
+    ['an id that is a string', { ...request, id: '4' }],
+    ['a fractional id', { ...request, id: 1.5 }],
+    ['an fn that is a number', { ...request, fn: 7 }],
+    ['an fn outside the pattern', { ...request, fn: 'doThing' }],
+    ['an fn with a dot', { ...request, fn: 'apiA.b' }],
+    ['params that are an object', { ...request, params: { a: 1 } }],
+    ['params over 4 MB', { ...request, params: ['a'.repeat(4 * 1024 * 1024)] }],
+    ['null', null],
+    ['a string', 'apiX'],
+  ])('ignores a message from its frame with %s', async (_name, data) => {
+    const t = start(async () => ({ structuredContent: { result: 1 }, content: [] }));
+    await t.send(data);
+    expect(t.calls).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
+  it('takes params of exactly 4 MB', async () => {
+    const t = start(async () => ({ structuredContent: { result: 1 }, content: [] }));
+    await t.send({ ...request, params: ['a'.repeat(4 * 1024 * 1024 - 4)] });
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it('drops a reply for a page that has been replaced by another result in the meantime', async () => {
+    let answer!: (r: unknown) => void;
+    const t = start(() => new Promise((r) => (answer = r)));
+    await t.send(request);
+    t.app.ontoolresult(page('<p>trang khác</p>'));
+    answer({ structuredContent: { result: 1 }, content: [] });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(posted).toEqual([]);
+  });
+
+  it('keeps the frame\'s sandbox at allow-scripts only', () => {
+    start(async () => ({}));
+    expect(root.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts');
   });
 });

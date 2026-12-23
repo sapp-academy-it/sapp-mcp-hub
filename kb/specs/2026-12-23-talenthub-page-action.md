@@ -30,6 +30,11 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
 - The page frame keeps `sandbox="allow-scripts"` only. The card acts only on a message from that frame's own window
   with the expected shape; everything else the frame sends is ignored.
 - The tool is not read-only and its answers are not cached.
+- Owner-approved change (2026-12-23), the person's words: "ok duyệt cả 2, kèm sửa đổi đó, code đi" ("ok, I approve
+  both, with that change, go ahead and code"). The change: `talenthub_page_action` waits for TalentHub up to 120 s, the
+  hub's maximum, instead of `TALENTHUB_TIMEOUT_MS` (default 30 s), because an action that runs past the timeout keeps
+  writing on the TalentHub side, so a user who retries could write the same data twice. The other tools keep their
+  timeout unchanged.
 - Served only with `TALENTHUB_PAGE_TRIAL=true`, together with `talenthub_open_page`; the trial wording keeps "Bản thử"
   and drops "chỉ xem".
 - Scope: `connectors/talenthub`, `apps/hub`, docs and `kb`; no change to identity, the four data tools, the mini-app
@@ -57,7 +62,9 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
    after a leading `<meta charset>`), and the frame's sandbox is still `allow-scripts` only. → AC1, AC3
 8. When TalentHub answers a shape other than the contract's, or fails or times out, then the page's failure handler
    gets the hub's usual unavailable message and no detail from upstream. → AC1
-9. When the other TalentHub tools and the mini apps are used, then their answers are as before; `talenthub_open_page`
+9. When a page action is called, then the hub waits for TalentHub up to 120 s even when `TALENTHUB_TIMEOUT_MS` is
+   lower, and every other TalentHub tool keeps `TALENTHUB_TIMEOUT_MS`. → AC1, AC3
+10. When the other TalentHub tools and the mini apps are used, then their answers are as before; `talenthub_open_page`
    still sends the page only in `_meta`, and its wording says the page can act and stays marked as a trial. → AC3
 
 ## Risks to cover

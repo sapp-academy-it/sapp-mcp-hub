@@ -142,6 +142,24 @@ answers with the same envelope and error codes.
 - Unlike the functions above, the page holds candidate data. The hub shows it in a card only and never gives it to
   the model; TalentHub refuses the call outside `che_do = THU`.
 
+## Trial: `mcp_action`
+
+Outside version 1, with `mcp_renderPage`: served only when `TALENTHUB_PAGE_TRIAL=true`. It takes the same call shape.
+It runs one api function of the web app page for a button of the page shown by `mcp_renderPage`, as `caller`; the hub's
+shim gives that page `google.script.run`, and each call arrives here.
+
+- `args`: `{ "fn": string, "params": array }`; `fn` matches `^api[A-Za-z0-9_]{1,60}$`; `params` is an array of JSON
+  values, at most 4 MB (4,194,304 characters) as JSON text. TalentHub decides which `fn` it runs for which `caller`, as
+  the web app does; any `fn` it does not allow → `NOT_FOUND`, a caller who may not run it → `NO_PERMISSION`.
+- `data`: `{ "result": <any JSON> }`: what the api function returned.
+- Error codes: `NO_PERMISSION`, `NOT_FOUND` and `INVALID_INPUT` as for every function, and **`ACTION_FAILED`**, only
+  here, with `error.message`: a string of at most 300 characters, the message the api function threw. The hub gives it
+  to the page's failure handler as is, so it must be written for the person who pressed the button and must hold no
+  secret. The hub never logs it. An `ACTION_FAILED` with no message, a longer one or one that is not a string counts
+  as a failure of TalentHub (`UPSTREAM_FAILED`), and `ACTION_FAILED` from any other function does too.
+- The hub waits for this function up to 120 s (the other functions: `TALENTHUB_TIMEOUT_MS`, 30 s by default), never
+  retries it and never keeps the answer. An action that may write must not be started twice by the same press.
+
 ## Deployment on the TalentHub side
 
 1. Link the Apps Script project to the standard Google Cloud project of the hub's OAuth client; enable the Apps Script API there.

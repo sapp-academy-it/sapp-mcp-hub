@@ -85,17 +85,25 @@ export function preparePage(html: string, app: MiniApp): string {
   if (new TextEncoder().encode(html).length > MAX_PAGE_BYTES || !html.trim().startsWith('<')) {
     throw new HubError('UPSTREAM_FAILED');
   }
-  const bridge = `<script>window.__SAPP_HUB_APP__=${scriptJson({ app: app.id, dataTool: APP_DATA_TOOL })};</script>${bridgeScript}`;
+  return insertAtHead(html, `<script>window.__SAPP_HUB_APP__=${scriptJson({ app: app.id, dataTool: APP_DATA_TOOL })};</script>${bridgeScript}`);
+}
+
+/**
+ * The page with `snippet` at the start of <head>, so it runs before the page's own scripts. A `<meta charset>` that
+ * opens the head stays first, so a browser still finds it in the page's first bytes. With no <head>, the snippet goes
+ * after the doctype, or at the very start.
+ */
+export function insertAtHead(html: string, snippet: string): string {
   const head = /<head(\s[^>]*)?>/i.exec(html);
   if (head) {
     let at = head.index + head[0].length;
     const charset = /^\s*<meta\s[^>]*charset[^>]*>/i.exec(html.slice(at));
     if (charset) at += charset[0].length;
-    return html.slice(0, at) + bridge + html.slice(at);
+    return html.slice(0, at) + snippet + html.slice(at);
   }
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  if (doctype) return doctype[0] + bridge + html.slice(doctype[0].length);
-  return bridge + html;
+  if (doctype) return doctype[0] + snippet + html.slice(doctype[0].length);
+  return snippet + html;
 }
 
 function escapeHtml(text: string): string {

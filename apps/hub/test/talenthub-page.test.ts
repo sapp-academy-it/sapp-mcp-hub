@@ -6,6 +6,7 @@ import { createTalentHubConnector } from '@sapp-mcp-hub/connector-talenthub';
 import { concurrencyLimiter, headerIdentity, type AuditEntry } from '@sapp-mcp-hub/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHubApp } from '../src/app';
+import { withoutShim } from '../../../connectors/talenthub/test/shim-helpers';
 
 const KEY = 'test-shared-key-0123456789';
 const WEB = 'https://talenthub.example/exec';
@@ -87,10 +88,12 @@ describe('talenthub page trial through the hub', () => {
     await client.close();
     expect(calls).toEqual([{ fn: 'mcp_renderPage', params: [{ version: 1, caller: 'hm.one@sapp.edu.vn', args: {} }] }]);
     expect(result.content).toEqual([
-      { type: 'text', text: `Đã mở trang TalentHub trong khung chat (bản thử, chỉ xem). Địa chỉ TalentHub: ${WEB}` },
+      { type: 'text', text: `Đã mở trang TalentHub trong khung chat (bản thử). Địa chỉ TalentHub: ${WEB}` },
     ]);
     expect(result.structuredContent).toEqual({ link: WEB });
-    expect(result._meta).toEqual({ 'sapp/talenthub-page': { html: PAGE, link: WEB } });
+    const meta = (result._meta as Record<string, { html: string; link: string }>)['sapp/talenthub-page']!;
+    expect(withoutShim(meta.html)).toBe(PAGE);
+    expect(meta.link).toBe(WEB);
     expect(audit).toHaveLength(1);
     expect(JSON.stringify(audit)).not.toMatch(/Nguyễn Văn A|<script|D0/);
   });
@@ -105,5 +108,49 @@ describe('talenthub page trial through the hub', () => {
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([{ type: 'text', text: message }]);
     expect(result._meta).toBeUndefined();
+  });
+
+  it('lists the page action tool for cards only, not read-only, and not at all when the trial is off', async () => {
+    const on = await start(true);
+    const { tools } = await on.client.listTools();
+    await on.client.close();
+    const tool = tools.find((t) => t.name === 'talenthub_page_action');
+    expect(tool?._meta).toEqual({ ui: { visibility: ['app'] } });
+    expect(tool?.annotations?.readOnlyHint).toBeUndefined();
+    const off = await start(false);
+    const names = (await off.client.listTools()).tools.map((t) => t.name);
+    await off.client.close();
+    expect(names).not.toContain('talenthub_page_action');
+  });
+
+  it('runs an action as the signed-in user, and the audit line holds no params, result or message', async () => {
+    const { client, calls, audit } = await start(true, () => ({ ok: true, data: { result: { ten: 'Nguyễn Văn B' } } }));
+    const result = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ sdt: '0901234567' }] } });
+    await client.close();
+    expect(calls).toEqual([
+      { fn: 'mcp_action', params: [{ version: 1, caller: 'hm.one@sapp.edu.vn', args: { fn: 'apiLuuDon', params: [{ sdt: '0901234567' }] } }] },
+    ]);
+    expect(result.structuredContent).toEqual({ result: { ten: 'Nguyễn Văn B' } });
+    expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['talenthub_page_action:ok']);
+    expect(JSON.stringify(audit)).not.toMatch(/Nguyễn Văn B|0901234567|apiLuuDon/);
+  });
+
+  it('gives the page the ACTION_FAILED message as the error text and keeps it out of the audit line', async () => {
+    const { client, audit } = await start(true, () => ({ ok: false, error: { code: 'ACTION_FAILED', message: 'Đơn của Nguyễn Văn C đã bị khóa.' } }));
+    const result = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiX', params: [] } });
+    await client.close();
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: 'text', text: 'Đơn của Nguyễn Văn C đã bị khóa.' }]);
+    expect(JSON.stringify(audit)).not.toContain('Nguyễn Văn C');
+  });
+
+  it('refuses a caller in the arguments and a bad fn without asking TalentHub', async () => {
+    const { client, calls } = await start(true);
+    const withCaller = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiX', params: [], caller: 'hrm@sapp.edu.vn' } });
+    const badFn = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'deleteAll', params: [] } });
+    await client.close();
+    expect(withCaller.isError).toBe(true);
+    expect(badFn.content).toEqual([{ type: 'text', text: 'Thông tin gửi lên không hợp lệ.' }]);
+    expect(calls).toEqual([]);
   });
 });
