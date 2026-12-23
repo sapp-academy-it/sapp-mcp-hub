@@ -7,8 +7,26 @@ export const PAGE_ACTION_TOOL = 'talenthub_page_action';
 /** The page's api functions a button may call: the same pattern TalentHub's `mcp_action` accepts. */
 export const ACTION_FN_PATTERN = /^api[A-Za-z0-9_]{1,60}$/;
 
-/** The largest parameters one action may carry, as JSON text (4 MB); checked by the shim, the card and the tool. */
-export const MAX_ACTION_PARAMS_CHARS = 4 * 1024 * 1024;
+/** The largest parameters one action may carry: 4 MB of UTF-8 as JSON text; checked by the shim, the card and the tool. */
+export const MAX_ACTION_PARAMS_BYTES = 4 * 1024 * 1024;
+
+/** How long the hub waits for TalentHub on an action: the most it allows. */
+export const ACTION_TIMEOUT_MS = 120_000;
+
+/** How long the card waits for the hub on an action: longer than the hub's own wait, so a slow write is not shown as a failure. */
+export const CARD_ACTION_TIMEOUT_MS = ACTION_TIMEOUT_MS + 5_000;
+
+/** The `_meta` key of an action's result: the result may hold candidate data, so it travels there and not in the text. */
+export const ACTION_META_KEY = 'sapp/talenthub-action';
+
+/** At most this many actions of one page run at once; the rest wait their turn in the card. */
+export const MAX_ACTIONS_IN_FLIGHT = 2;
+
+export const TOO_LARGE_MESSAGE = 'Dữ liệu gửi đi quá lớn.';
+export const ACTION_FAILED_MESSAGE = 'Không thực hiện được thao tác trên TalentHub.';
+
+/** The capability token: only a page opened for this user may run actions (see src/page-token.ts). */
+export const TOKEN_PATTERN = /^[0-9]{1,16}\.[0-9a-f]{64}$/;
 
 /** What the frame posts to the card: run `fn` with `params`, answer with the same `id`. */
 export interface ActionRequest {
@@ -23,10 +41,11 @@ export type ActionReply =
   | { sappHubReply: true; id: number; ok: true; result: unknown }
   | { sappHubReply: true; id: number; ok: false; message: string };
 
-/** The JSON text size of params, or Infinity when they are not JSON at all. */
-export function paramsChars(params: unknown[]): number {
+/** The size of params as UTF-8 JSON text, or Infinity when they are not JSON at all. */
+export function paramsBytes(params: unknown[]): number {
   try {
-    return JSON.stringify(params)?.length ?? Infinity;
+    const text = JSON.stringify(params);
+    return text === undefined ? Infinity : new TextEncoder().encode(text).length;
   } catch {
     return Infinity;
   }
@@ -38,7 +57,7 @@ export function readActionRequest(data: unknown): ActionRequest | undefined {
   const { sappHubAction, id, fn, params } = data as Record<string, unknown>;
   if (sappHubAction !== true || typeof id !== 'number' || !Number.isSafeInteger(id)) return undefined;
   if (typeof fn !== 'string' || !ACTION_FN_PATTERN.test(fn)) return undefined;
-  if (!Array.isArray(params) || paramsChars(params) > MAX_ACTION_PARAMS_CHARS) return undefined;
+  if (!Array.isArray(params) || paramsBytes(params) > MAX_ACTION_PARAMS_BYTES) return undefined;
   return { sappHubAction: true, id, fn, params };
 }
 

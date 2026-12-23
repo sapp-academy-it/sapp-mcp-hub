@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_CHARS, paramsChars } from '../cards/page/protocol';
+import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_BYTES, paramsBytes } from '../cards/page/protocol';
 
 /**
  * The functions TalentHub's Apps Script exposes to the hub. CONTRACT.md describes the same thing for
@@ -118,7 +118,7 @@ export const functions = {
   mcp_action: {
     args: z.object({
       fn: z.string().regex(ACTION_FN_PATTERN),
-      params: z.array(z.unknown()).refine((params) => paramsChars(params) <= MAX_ACTION_PARAMS_CHARS),
+      params: z.array(z.unknown()).refine((params) => paramsBytes(params) <= MAX_ACTION_PARAMS_BYTES),
     }),
     data: z.object({ result: z.unknown() }).refine((data) => 'result' in data),
   },

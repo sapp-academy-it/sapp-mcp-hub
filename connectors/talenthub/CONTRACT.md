@@ -149,7 +149,7 @@ It runs one api function of the web app page for a button of the page shown by `
 shim gives that page `google.script.run`, and each call arrives here.
 
 - `args`: `{ "fn": string, "params": array }`; `fn` matches `^api[A-Za-z0-9_]{1,60}$`; `params` is an array of JSON
-  values, at most 4 MB (4,194,304 characters) as JSON text. TalentHub decides which `fn` it runs for which `caller`, as
+  values, at most 4 MiB (4,194,304 bytes) of UTF-8 as JSON text; the hub refuses more before calling, whatever way TalentHub counts. TalentHub decides which `fn` it runs for which `caller`, as
   the web app does; any `fn` it does not allow → `NOT_FOUND`, a caller who may not run it → `NO_PERMISSION`.
 - `data`: `{ "result": <any JSON> }`: what the api function returned.
 - Error codes: `NO_PERMISSION`, `NOT_FOUND` and `INVALID_INPUT` as for every function, and **`ACTION_FAILED`**, only

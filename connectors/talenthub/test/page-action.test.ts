@@ -8,12 +8,18 @@ import { withoutShim } from './shim-helpers';
 const WEB = 'https://talenthub.example/exec';
 const CTX = { identity: { email: 'hm.one@sapp.edu.vn' }, connectorId: 'talenthub' };
 
+const PAGE = '<!DOCTYPE html><html><body>p</body></html>';
+
 function build(answer: (fn: string, params: unknown[]) => unknown, opts: { pageTrial?: boolean; actionAnswer?: typeof answer } = {}) {
+  const clock = { t: 1_000_000 };
   const calls: { client: string; fn: string; params: unknown[] }[] = [];
   const clientOf = (name: string, run: typeof answer): AppsScriptClient => ({
     async run(fn, params) {
       calls.push({ client: name, fn, params });
-      return run(fn, params);
+      const given = run(fn, params);
+      // Opening the page, to get a token, works whatever else the test makes TalentHub answer.
+      const opens = fn === 'mcp_renderPage' && typeof (given as { data?: { html?: unknown } })?.data?.html !== 'string';
+      return opens ? { ok: true, data: { html: PAGE } } : given;
     },
   });
   const c = createTalentHubConnector({
@@ -22,12 +28,22 @@ function build(answer: (fn: string, params: unknown[]) => unknown, opts: { pageT
     webUrl: WEB,
     cacheMs: 60_000,
     pageTrial: opts.pageTrial ?? true,
-    now: () => 0,
+    now: () => clock.t,
   });
   const tool = c.tools.find((t) => t.name === 'talenthub_page_action') as ToolDefinition;
-  const run = (args: unknown, email = 'hm.one@sapp.edu.vn') =>
-    tool.handler(tool.inputSchema.parse(args), { identity: { email }, connectorId: 'talenthub' });
-  return { c, calls, tool, run };
+  /** The token the card gets from talenthub_open_page for this user. */
+  const tokenFor = async (email: string) => {
+    const open = c.tools.find((t) => t.name === 'talenthub_open_page') as ToolDefinition;
+    const opened = await open.handler({}, { identity: { email }, connectorId: 'talenthub' });
+    return (opened.meta as Record<string, { token: string }>)['sapp/talenthub-page']!.token;
+  };
+  /** Runs an action with the user's own token, unless `token` says otherwise (`null` leaves it out). */
+  const run = async (args: Record<string, unknown>, email = 'hm.one@sapp.edu.vn', token?: string | null) => {
+    const given = token === undefined ? await tokenFor(email) : token;
+    calls.length = 0;
+    return tool.handler(tool.inputSchema.parse(given === null ? args : { ...args, token: given }), { identity: { email }, connectorId: 'talenthub' });
+  };
+  return { c, calls, tool, run, tokenFor, clock };
 }
 
 const ok = (result: unknown) => ({ ok: true, data: { result } });
@@ -39,7 +55,10 @@ describe('talenthub_page_action', () => {
     expect(t.calls).toEqual([
       { client: 'normal', fn: 'mcp_action', params: [{ version: 1, caller: 'ta.lead@sapp.edu.vn', args: { fn: 'apiLuuDon', params: [{ id: 7 }, 'x'] } }] },
     ]);
-    expect(answer.data).toEqual({ result: { saved: 3, ten: 'Nguyễn Văn A' } });
+    // The result goes to the card in _meta; the text is a fixed line and nothing is in the structured content.
+    expect(answer.meta).toEqual({ 'sapp/talenthub-action': { result: { saved: 3, ten: 'Nguyễn Văn A' } } });
+    expect(answer.text).toBe('Đã chạy thao tác.');
+    expect(answer.data).toBeUndefined();
   });
 
   it('is for the page only: hidden from the assistant, not read-only, and refuses a caller or any extra field', () => {
@@ -69,6 +88,15 @@ describe('talenthub_page_action', () => {
   it('accepts the longest fn the pattern allows (api + 60)', async () => {
     const t = build(() => ok(1));
     await t.run({ fn: `api${'a'.repeat(60)}`, params: [] });
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it('measures the 4 MB in UTF-8 bytes: a string under it in characters but over it in bytes is refused', async () => {
+    const t = build(() => ok(1));
+    // 1.5 million three-byte characters are 4.5 MB of UTF-8 (1.5 million characters as UTF-16).
+    await expect(t.run({ fn: 'apiX', params: ['ế'.repeat(1_500_000)] })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(t.calls).toEqual([]);
+    await t.run({ fn: 'apiX', params: ['ế'.repeat(1_398_100)] });
     expect(t.calls).toHaveLength(1);
   });
 
@@ -119,10 +147,11 @@ describe('talenthub_page_action', () => {
   });
 
   it('keeps a null result, and never caches: the same action twice asks TalentHub twice', async () => {
-    const t = build(() => ok(null));
-    expect((await t.run({ fn: 'apiX', params: [] })).data).toEqual({ result: null });
+    let asked = 0;
+    const t = build((fn) => (fn === 'mcp_action' ? (asked++, ok(null)) : ok(null)));
+    expect((await t.run({ fn: 'apiX', params: [] })).meta).toEqual({ 'sapp/talenthub-action': { result: null } });
     await t.run({ fn: 'apiX', params: [] });
-    expect(t.calls).toHaveLength(2);
+    expect(asked).toBe(2);
   });
 
   it('runs on the action client when there is one, and leaves the other tools on the normal one', async () => {
@@ -131,6 +160,62 @@ describe('talenthub_page_action', () => {
     const pending = t.c.tools.find((x) => x.name === 'talenthub_pending_approvals') as ToolDefinition;
     await pending.handler({}, CTX);
     expect(t.calls.map((c) => `${c.client}:${c.fn}`)).toEqual(['action:mcp_action', 'normal:mcp_pendingApprovals']);
+  });
+});
+
+describe('the token that lets only the page act', () => {
+  const GOOD = { fn: 'apiX', params: [] };
+  const swap = (token: string, change: (mac: string) => string) => `${token.split('.')[0]}.${change(token.split('.')[1]!)}`;
+
+  it('is given to the card in _meta only, never in the text or the structured content', async () => {
+    const t = build(() => ok(1));
+    const open = t.c.tools.find((x) => x.name === 'talenthub_open_page') as ToolDefinition;
+    const result = await open.handler({}, CTX);
+    const token = await t.tokenFor('hm.one@sapp.edu.vn');
+    expect(token).toMatch(/^[0-9]+\.[0-9a-f]{64}$/);
+    expect(`${result.text}${JSON.stringify(result.data)}`).not.toMatch(/[0-9a-f]{64}/);
+  });
+
+  it('is refused when it is missing, and TalentHub is not asked', async () => {
+    const t = build(() => ok(1));
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', null)).rejects.toThrow();
+    // A direct call by name, as a model would make it: no token field at all is refused by the schema, an empty one by the check.
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', '')).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+    expect(t.calls).toEqual([]);
+  });
+
+  it('is refused when it was minted for another user', async () => {
+    const t = build(() => ok(1));
+    const other = await t.tokenFor('ta.one@sapp.edu.vn');
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', other)).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+    expect(t.calls).toEqual([]);
+  });
+
+  it('is refused when changed, malformed, or from another hub process (another key)', async () => {
+    const t = build(() => ok(1));
+    const other = build(() => ok(1));
+    const mine = await t.tokenFor('hm.one@sapp.edu.vn');
+    const foreign = await other.tokenFor('hm.one@sapp.edu.vn');
+    const later = `${Number(mine.split('.')[0]) + 1}.${mine.split('.')[1]}`;
+    for (const bad of [swap(mine, (m) => m.replace(/.$/, m.endsWith('0') ? '1' : '0')), later, 'abc', `${mine} `, swap(mine, (m) => m.toUpperCase()), foreign]) {
+      await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', bad)).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+    }
+    expect(t.calls).toEqual([]);
+  });
+
+  it('works for 30 minutes and not a millisecond longer', async () => {
+    const t = build(() => ok(1));
+    const token = await t.tokenFor('hm.one@sapp.edu.vn');
+    t.clock.t += 30 * 60 * 1000 - 1;
+    await t.run(GOOD, 'hm.one@sapp.edu.vn', token);
+    expect(t.calls).toHaveLength(1);
+    t.clock.t += 1;
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', token)).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+  });
+
+  it('is required before the fn and the params are even looked at', async () => {
+    const t = build(() => ok(1));
+    await expect(t.run({ fn: 'deleteAll', params: [] }, 'hm.one@sapp.edu.vn', 'x')).rejects.toMatchObject({ code: 'NO_PERMISSION' });
   });
 });
 
@@ -171,6 +256,7 @@ describe('the trial switch for the action tool', () => {
       return {
         async run(fn) {
           used.push(`${label}:${fn}`);
+          if (fn === 'mcp_renderPage') return { ok: true, data: { html: '<p>x</p>' } };
           return fn === 'mcp_action' ? ok(1) : { ok: true, data: { items: [] } };
         },
       };
@@ -178,7 +264,10 @@ describe('the trial switch for the action tool', () => {
     c.configure!({ ...settings, TALENTHUB_PAGE_TRIAL: 'true', TALENTHUB_TIMEOUT_MS: '8000' });
     expect(made.map((m) => m.timeoutMs)).toEqual([8000, 120000]);
     const find = (name: string) => c.tools.find((t) => t.name === name) as ToolDefinition;
-    await find('talenthub_page_action').handler({ fn: 'apiX', params: [] }, CTX);
+    const opened = await find('talenthub_open_page').handler({}, CTX);
+    const token = (opened.meta as Record<string, { token: string }>)['sapp/talenthub-page']!.token;
+    used.length = 0;
+    await find('talenthub_page_action').handler({ fn: 'apiX', params: [], token }, CTX);
     await find('talenthub_pending_approvals').handler({}, CTX);
     expect(used).toEqual(['120000:mcp_action', '8000:mcp_pendingApprovals']);
   });

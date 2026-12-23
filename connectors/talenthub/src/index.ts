@@ -22,7 +22,9 @@ import {
   type Job,
 } from './contract';
 import { miniApps, type Call } from './apps';
+import { ACTION_TIMEOUT_MS } from '../cards/page/protocol';
 import { PAGE_ACTION_TOOL, pageActionTool, withActionShim } from './page-action';
+import { pageTokens, type PageTokens } from './page-token';
 import { CARD_META_KEY, type CardMeta } from '../cards/jobs/meta';
 import { PAGE_META_KEY, type PageMeta } from '../cards/page/meta';
 import { html as jobsCardHtml } from './cards/jobs.generated';
@@ -32,8 +34,7 @@ export { CONTRACT_VERSION } from './contract';
 export { APP_DATA_TOOL, screenToolName, screenUri } from './apps';
 export { PAGE_ACTION_TOOL } from './page-action';
 
-/** How long a page action waits for TalentHub: the most the hub allows. It may write in TalentHub, so it is never cut short and retried by the user. */
-export const ACTION_TIMEOUT_MS = 120_000;
+export { ACTION_TIMEOUT_MS };
 
 export interface TalentHubDependencies {
   client: AppsScriptClient;
@@ -116,6 +117,8 @@ interface State {
   call: Call;
   /** Runs page actions, on a client with the longer limit. */
   actionCall: Call;
+  /** Mints and checks the tokens that let a page's card run actions. */
+  tokens: PageTokens;
   webUrl: string;
 }
 
@@ -193,10 +196,10 @@ function buildTools(state: () => State): ToolDefinition[] {
       readOnly: true,
       inputSchema: z.object({}).strict(),
       async handler(_args, context) {
-        const { call, webUrl } = state();
+        const { call, webUrl, tokens } = state();
         const page = await call('mcp_renderPage', context.identity.email, {});
         // The page holds candidate data: it goes to the card in `_meta` only. The model gets one line and the link.
-        const meta: PageMeta = { html: withActionShim(page.html), link: webUrl };
+        const meta: PageMeta = { html: withActionShim(page.html), link: webUrl, token: tokens.mint(context.identity.email) };
         return {
           text: `Đã mở trang TalentHub trong khung chat (bản thử). Địa chỉ TalentHub: ${webUrl}`,
           data: { link: webUrl },
@@ -204,7 +207,10 @@ function buildTools(state: () => State): ToolDefinition[] {
         };
       },
     }),
-    pageActionTool((fn, caller, args) => state().actionCall(fn, caller, args)),
+    pageActionTool(
+      (fn, caller, args) => state().actionCall(fn, caller, args),
+      () => state().tokens,
+    ),
   ];
 }
 
@@ -229,6 +235,7 @@ export function createTalentHubConnector(deps: TalentHubDependencies): Connector
   const state: State = {
     call,
     actionCall: deps.actionClient ? talentHubCaller({ ...deps, client: deps.actionClient }) : call,
+    tokens: pageTokens(deps.now),
     webUrl: deps.webUrl,
   };
   const extras = miniApps({ call: state.call, cacheMs: deps.appsCacheMs ?? DEFAULT_APPS_CACHE_MS, now: deps.now });
@@ -272,7 +279,7 @@ export function readTalentHubSettings(env: Environment): TalentHubSettings {
 export function configurableTalentHubConnector(
   makeClient: (options: AppsScriptClientOptions) => AppsScriptClient = appsScriptClient,
 ): Connector {
-  let configured: { call: Call; actionCall: Call; webUrl: string; extras: NonNullable<Connector['extras']> } | undefined;
+  let configured: { call: Call; actionCall: Call; tokens: PageTokens; webUrl: string; extras: NonNullable<Connector['extras']> } | undefined;
   let pageTrial = false;
   const all = defineConnector({
     ...META,
@@ -318,6 +325,8 @@ export function configurableTalentHubConnector(
       configured = {
         call,
         actionCall,
+        // A new key at every configure: tokens of an earlier configuration stop working.
+        tokens: pageTokens(),
         webUrl: settings.TALENTHUB_WEB_URL,
         extras: miniApps({ call, cacheMs: settings.TALENTHUB_APPS_CACHE_SECONDS * 1000 }),
       };

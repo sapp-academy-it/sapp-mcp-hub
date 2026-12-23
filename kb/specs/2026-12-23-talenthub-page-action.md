@@ -24,7 +24,9 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
   `NOT_FOUND` or `INVALID_INPUT`, or `ACTION_FAILED` with a `message` of at most 300 characters (the text the api
   function threw, meant for the page's failure handler).
 - The caller is the email of the hub's authenticated identity, never a tool argument.
-- `params` is at most 4 MB of JSON text; a larger one is refused before TalentHub is called.
+- The tool is hidden from the assistant's list, but the hub serves a call by name to anyone: only a call with a token
+  minted for the same user by `talenthub_open_page` (HMAC of email and expiry, 30 minutes, in-memory key) is run.
+- `params` is at most 4 MiB (4,194,304 bytes) of UTF-8 as JSON text; a larger one is refused before TalentHub is called.
 - The hub logs no upstream error detail, params or result; the audit line stays outcome code only. The `ACTION_FAILED`
   message goes to the page and nowhere else.
 - The page frame keeps `sandbox="allow-scripts"` only. The card acts only on a message from that frame's own window
@@ -51,9 +53,13 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
    with no failure handler fails quietly. → AC1
 3. When the trial is on, then `talenthub_page_action` is listed for a card (visibility `app` only) and is absent from
    the assistant's tool list; when the trial is off, it is not served at all. → AC2
+   Review found that hiding a tool only changes the list, not who may call it by name, so a model (or text injected
+   through CV or job data) could write as the user. Added: `talenthub_open_page` gives the card, in `_meta`, a token
+   (HMAC of the user's email and an expiry 30 minutes ahead, signed with 32 random bytes kept in memory and new at every
+   start); the tool refuses a missing, expired, changed or other-user token before calling TalentHub.
 4. When the tool is called, then TalentHub's `mcp_action` is asked with `caller` equal to the signed-in email, and an
    argument that tries to set `caller` or any other extra field is refused before TalentHub is called. → AC2
-5. When `fn` does not match the pattern, or `params` is not an array, or its JSON text is over 4 MB, then the call is
+5. When `fn` does not match the pattern, or `params` is not an array, or its JSON text is over 4 MiB in UTF-8 bytes, then the call is
    refused with the invalid-input message and TalentHub is not called. → AC2
 6. When the card gets a message from the page, then it acts only if the message came from the frame's own window, has
    the expected shape, its `fn` matches the pattern and its size is within the cap; otherwise it does nothing and
@@ -64,7 +70,11 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
    gets the hub's usual unavailable message and no detail from upstream. → AC1
 9. When a page action is called, then the hub waits for TalentHub up to 120 s even when `TALENTHUB_TIMEOUT_MS` is
    lower, and every other TalentHub tool keeps `TALENTHUB_TIMEOUT_MS`. → AC1, AC3
-10. When the other TalentHub tools and the mini apps are used, then their answers are as before; `talenthub_open_page`
+10. When a page fires many actions at once, then the card runs at most 2 at a time and the rest in order, and waits
+    for the hub 125 s, longer than the hub waits for TalentHub, so a slow write is not shown as failed. → AC1
+11. When a call to the tool has no token, an empty or changed one, an expired one or another user's, then it is refused
+    and TalentHub is not called. → AC2
+12. When the other TalentHub tools and the mini apps are used, then their answers are as before; `talenthub_open_page`
    still sends the page only in `_meta`, and its wording says the page can act and stays marked as a trial. → AC3
 
 ## Risks to cover
@@ -74,7 +84,7 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
    rest on both card and tool.
 2. A message to the card from the parent, from another frame, or from the frame with the right shape but the wrong
    field types (`fn` a number, `params` an object, an id that is not a string): ignored.
-3. Params of exactly 4 MB and one character over; non-ASCII params counted by their JSON text as the contract says.
+3. Params of exactly 4 MiB and one byte over; non-ASCII params counted in UTF-8 bytes, not characters.
 4. A page that never sets a handler, calls twice at once, or whose reply arrives after the card was redrawn with
    another result: each reply goes to its own call only, and a stale reply is dropped.
 5. An `ACTION_FAILED` message over 300 characters or not a string, or `ok: true` with no `result`: treated as an

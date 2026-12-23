@@ -33,7 +33,11 @@ describe('the google.script.run shim', () => {
     p.reply({ sappHubReply: true, id: 1, ok: true, result: { saved: 3 } });
     p.reply({ sappHubReply: true, id: 2, ok: false, message: 'Ứng viên đã được chuyển bước.' });
     expect(ok.mock.calls).toEqual([[{ saved: 3 }, 'ctx']]);
-    expect(fail.mock.calls).toEqual([[{ message: 'Ứng viên đã được chuyển bước.', name: 'Error' }, 'ctx2']]);
+    const [error, user] = fail.mock.calls[0]!;
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Ứng viên đã được chuyển bước.');
+    expect(user).toBe('ctx2');
+    expect(fail).toHaveBeenCalledTimes(1);
   });
 
   it('takes the handlers in any order, and a handler set for one call does not stay on the next', () => {
@@ -83,7 +87,8 @@ describe('the google.script.run shim', () => {
     await new Promise((r) => setTimeout(r, 5));
     expect(p.posted).toEqual([]);
     expect(fail.mock.calls).toHaveLength(4);
-    expect(fail.mock.calls[0]).toEqual([{ message: UNSUPPORTED_MESSAGE, name: 'Error' }, undefined]);
+    expect(fail.mock.calls[0]![0]).toBeInstanceOf(Error);
+    expect(fail.mock.calls[0]![0].message).toBe(UNSUPPORTED_MESSAGE);
   });
 
   it('refuses params over 4 MB in the page itself, so nothing too large is posted', async () => {
@@ -92,7 +97,35 @@ describe('the google.script.run shim', () => {
     p.run.withFailureHandler(fail).apiA('a'.repeat(4 * 1024 * 1024));
     await new Promise((r) => setTimeout(r, 5));
     expect(p.posted).toEqual([]);
-    expect(fail.mock.calls).toEqual([[{ message: TOO_LARGE_MESSAGE, name: 'Error' }, undefined]]);
+    expect(fail).toHaveBeenCalledTimes(1);
+    expect(fail.mock.calls[0]![0].message).toBe(TOO_LARGE_MESSAGE);
+  });
+
+  it('measures the 4 MB in UTF-8 bytes: 1.5 million three-byte characters are refused in the page', async () => {
+    const p = fakePage();
+    const fail = vi.fn();
+    p.run.withFailureHandler(fail).apiA('ế'.repeat(1_500_000));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(p.posted).toEqual([]);
+    expect(fail).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the call, and forgets it, when the browser cannot copy the arguments', async () => {
+    const win: ShimWindow = {
+      parent: {
+        postMessage() {
+          throw new DOMException('could not be cloned', 'DataCloneError');
+        },
+      },
+      addEventListener() {},
+    };
+    installShim(win);
+    const fail = vi.fn();
+    (win.google!.script!.run as Runner).withFailureHandler(fail).apiA(() => 1);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(fail).toHaveBeenCalledTimes(1);
+    expect(fail.mock.calls[0]![0]).toBeInstanceOf(Error);
+    expect(fail.mock.calls[0]![0].message).toBe(UNSUPPORTED_MESSAGE);
   });
 
   it('keeps the page\'s own google object and adds script.run to it', () => {

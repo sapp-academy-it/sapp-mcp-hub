@@ -1,7 +1,7 @@
 // Gives a TalentHub page `google.script.run`, which only exists inside Google's own page. A call posts a message to
 // the card that shows the page; the card runs it through the hub and posts the answer back. The page keeps using
 // withSuccessHandler / withFailureHandler / withUserObject as it does in Apps Script.
-import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_CHARS, paramsChars, readActionReply } from '../page/protocol';
+import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_BYTES, paramsBytes, readActionReply, TOO_LARGE_MESSAGE } from '../page/protocol';
 
 /** The part of the page's window the shim uses, so a test can give it a fake one. */
 export interface ShimWindow {
@@ -18,7 +18,10 @@ interface Chain {
 }
 
 export const UNSUPPORTED_MESSAGE = 'Hàm này không dùng được trong khung chat.';
-export const TOO_LARGE_MESSAGE = 'Dữ liệu gửi đi quá lớn.';
+export { TOO_LARGE_MESSAGE };
+
+/** What a failure handler gets: a real Error, as in Apps Script. */
+const failure = (message: string) => Object.assign(new Error(message), { name: 'Error' });
 
 export function installShim(win: ShimWindow): void {
   let nextId = 1;
@@ -32,19 +35,25 @@ export function installShim(win: ShimWindow): void {
     if (!reply || !chain) return;
     pending.delete(reply.id);
     if (reply.ok) chain.ok?.(reply.result, chain.user);
-    else chain.fail?.({ message: reply.message, name: 'Error' }, chain.user);
+    else chain.fail?.(failure(reply.message), chain.user);
   });
 
   const failLater = (chain: Chain, message: string) => {
-    setTimeout(() => chain.fail?.({ message, name: 'Error' }, chain.user), 0);
+    setTimeout(() => chain.fail?.(failure(message), chain.user), 0);
   };
 
   const call = (fn: string, args: unknown[], chain: Chain) => {
     if (!ACTION_FN_PATTERN.test(fn)) return failLater(chain, UNSUPPORTED_MESSAGE);
-    if (paramsChars(args) > MAX_ACTION_PARAMS_CHARS) return failLater(chain, TOO_LARGE_MESSAGE);
+    if (paramsBytes(args) > MAX_ACTION_PARAMS_BYTES) return failLater(chain, TOO_LARGE_MESSAGE);
     const id = nextId++;
     pending.set(id, chain);
-    win.parent.postMessage({ sappHubAction: true, id, fn, params: args }, '*');
+    try {
+      win.parent.postMessage({ sappHubAction: true, id, fn, params: args }, '*');
+    } catch {
+      // Arguments the browser cannot copy (a function, a DOM node): the call never left the page.
+      pending.delete(id);
+      failLater(chain, UNSUPPORTED_MESSAGE);
+    }
   };
 
   // Each withXxx returns a new runner, so handlers of one call never leak into the next, as in Apps Script.

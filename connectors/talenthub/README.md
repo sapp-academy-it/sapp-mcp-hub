@@ -67,13 +67,21 @@ Apps host bridge does. The card's source is `cards/page/`.
 The page's buttons call `google.script.run.<apiFn>(...)`, which exists only inside Google. The hub adds a shim
 (`cards/page-shim/`) first in the page's `<head>` that defines it, with `withSuccessHandler`, `withFailureHandler` and
 `withUserObject`. A call posts a message to the card. The card acts only on a message from its own frame's window, in
-the exact shape, with `fn` matching `^api[A-Za-z0-9_]{1,60}$` and params of at most 4 MB of JSON text; it then calls the
+the exact shape, with `fn` matching `^api[A-Za-z0-9_]{1,60}$` and params of at most 4 MiB of UTF-8 as JSON text; it then calls the
 tool `talenthub_page_action` through the MCP Apps host and posts the result, or the failure message, back to the
-frame. The tool is visible to cards only (the assistant does not see it), is not read-only, is never cached, and calls
-`mcp_action` with the signed-in user's email, never one from its arguments. It waits for TalentHub up to 120 s, the
-most the hub allows (`TALENTHUB_TIMEOUT_MS` does not apply to it): an action still running in TalentHub is not cut
-short, so a user who retries does not write twice. A request body near 4 MB needs `HUB_BODY_LIMIT` raised from its
-`1mb` default. Not proven yet, needs a real host: whether LibreChat lets a card call an app-only tool.
+frame. At most 2 calls of a page run at once; the rest wait in the card, in order, so a page loop cannot take the hub's
+slots. The tool is not read-only, is never cached, and calls `mcp_action` with the signed-in user's email, never one
+from its arguments.
+
+`visibility: app` only hides the tool from the list; a call by name is served to anyone. So `talenthub_open_page` gives
+the card, in `_meta` (which the model does not get), a token: an HMAC of the user's email and an expiry (30 minutes),
+signed with a random key kept in memory (new at every start, so a restart ends all tokens; reopen the page). The tool
+refuses a call whose token is missing, expired, changed or made for another user, before TalentHub is asked. The
+action's result goes to the card in `_meta` too, never in the text. The hub waits for TalentHub up to 120 s, the most it
+allows (`TALENTHUB_TIMEOUT_MS` does not apply to it), and the card waits 125 s: an action still running in TalentHub is
+not shown as failed, so a user who retries does not write twice. A request near the 4 MiB cap needs `HUB_BODY_LIMIT`
+above its `1mb` default (the example env file sets `5mb`). Not proven yet, needs a real host: whether LibreChat lets a
+card call an app-only tool.
 
 Not proven yet, needs a real host: whether a host's content security policy for cards lets a `srcdoc` frame load
 (without `frameDomains` the MCP Apps default is `frame-src 'none'`), and whether the host keeps `_meta` out of the

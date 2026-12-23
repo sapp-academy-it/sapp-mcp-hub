@@ -10,10 +10,10 @@ const PAGE = '<!DOCTYPE html><html><body><div id="app">Trang TalentHub</div></bo
 let root: HTMLElement;
 let opened: string[];
 const draw = (result: Parameters<typeof renderPage>[1]) => renderPage(root, result, (url) => opened.push(url));
-const page = (html: unknown, link: unknown = LINK) => ({
+const page = (html: unknown, link: unknown = LINK, token: unknown = 'TOKEN-1') => ({
   content: [{ type: 'text', text: 'Đã mở trang TalentHub…' }],
   structuredContent: { link },
-  _meta: { 'sapp/talenthub-page': { html, link } },
+  _meta: { 'sapp/talenthub-page': { html, link, token } },
 });
 
 beforeEach(() => {
@@ -154,21 +154,24 @@ describe('page card actions (google.script.run from the page)', () => {
   type Card = { ontoolresult: (result: unknown) => void };
   const posted: { message: unknown; origin: string }[] = [];
   const frameWindow = { postMessage: (message: unknown, origin: string) => posted.push({ message, origin }) };
+  const done = (result: unknown) => ({ content: [{ type: 'text', text: 'Đã chạy thao tác.' }], _meta: { 'sapp/talenthub-action': { result } } });
 
-  function start(answer: (call: Call) => Promise<unknown>) {
+  function start(answer: (call: Call, options: unknown) => Promise<unknown>, token: unknown = 'TOKEN-1') {
     posted.length = 0;
     const calls: Call[] = [];
+    const options: unknown[] = [];
     const app = {
       ontoolresult: undefined,
       connect: async () => undefined,
       openLink: async () => ({}),
-      callServerTool: (call: Call) => {
+      callServerTool: (call: Call, opts: unknown) => {
         calls.push(call);
-        return answer(call);
+        options.push(opts);
+        return answer(call, opts);
       },
     } as unknown as PageCardApp;
     void startPageCard(app, root);
-    (app as unknown as Card).ontoolresult(page(PAGE));
+    (app as unknown as Card).ontoolresult(page(PAGE, LINK, token));
     // happy-dom gives a srcdoc frame no window of its own: this one stands in for the frame's.
     const frame = root.querySelector('iframe')!;
     Object.defineProperty(frame, 'contentWindow', { value: frameWindow, configurable: true });
@@ -177,15 +180,37 @@ describe('page card actions (google.script.run from the page)', () => {
       window.dispatchEvent(new MessageEvent('message', { data, source: source as Window }));
       return new Promise((r) => setTimeout(r, 5));
     };
-    return { app: app as unknown as Card, calls, send };
+    return { app: app as unknown as Card, calls, options, send };
   }
   const request = { sappHubAction: true, id: 4, fn: 'apiLuuDon', params: [{ id: 7 }] };
+  const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
-  it('runs a call from its own frame through the action tool and posts the result back to that frame', async () => {
-    const t = start(async () => ({ structuredContent: { result: { saved: 3 } }, content: [] }));
+  it('runs a call from its own frame through the action tool with the page\'s token and posts the result back to that frame', async () => {
+    const t = start(async () => done({ saved: 3 }));
     await t.send(request);
-    expect(t.calls).toEqual([{ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ id: 7 }] } }]);
+    expect(t.calls).toEqual([{ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ id: 7 }], token: 'TOKEN-1' } }]);
     expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: true, result: { saved: 3 } }, origin: '*' }]);
+  });
+
+  it('waits for the hub longer than the hub waits for TalentHub (125 s against 120 s), so a slow write is not shown as failed', async () => {
+    const t = start(async () => done(1));
+    await t.send(request);
+    expect(t.options).toEqual([{ timeout: 125000 }]);
+  });
+
+  it.each([['null', null], ['a number', 7], ['a boolean', true]])('does not call the hub at all when the page\'s token is %s, and tells the page it failed', async (_name, token) => {
+    const t = start(async () => done(1), token);
+    await t.send(request);
+    expect(t.calls).toEqual([]);
+    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Không thực hiện được thao tác trên TalentHub.' }, origin: '*' }]);
+  });
+
+  it('uses the token of the page now shown, not of an earlier one', async () => {
+    const t = start(async () => done(1), 'OLD');
+    t.app.ontoolresult(page(PAGE, LINK, 'NEW'));
+    Object.defineProperty(root.querySelector('iframe')!, 'contentWindow', { value: frameWindow, configurable: true });
+    await t.send(request);
+    expect(t.calls.map((c) => (c.arguments as { token: string }).token)).toEqual(['NEW']);
   });
 
   it('posts the hub\'s message as the failure when the tool refuses', async () => {
@@ -200,8 +225,20 @@ describe('page card actions (google.script.run from the page)', () => {
     expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Không thực hiện được thao tác trên TalentHub.' }, origin: '*' }]);
   });
 
+  it('says the data was too large when the failure is the hub\'s 413, and nothing more specific otherwise', async () => {
+    const big = start(() => Promise.reject(new Error('Error POSTing to endpoint (HTTP 413): Request body too large.')));
+    await big.send(request);
+    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Dữ liệu gửi đi quá lớn.' }, origin: '*' }]);
+  });
+
+  it('does not show a result as a success when the answer has no result in _meta, nor the raw text of it', async () => {
+    const t = start(async () => ({ content: [{ type: 'text', text: '{"result":{"ten":"Nguyễn Văn A"}}' }], structuredContent: { result: 1 } }));
+    await t.send(request);
+    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Không thực hiện được thao tác trên TalentHub.' }, origin: '*' }]);
+  });
+
   it('ignores a message whose source is not the frame: the host, another frame, or nothing', async () => {
-    const t = start(async () => ({ structuredContent: { result: 1 }, content: [] }));
+    const t = start(async () => done(1));
     for (const source of [window.parent, {}, null, undefined]) await t.send(request, source);
     expect(t.calls).toEqual([]);
     expect(posted).toEqual([]);
@@ -217,19 +254,44 @@ describe('page card actions (google.script.run from the page)', () => {
     ['an fn with a dot', { ...request, fn: 'apiA.b' }],
     ['params that are an object', { ...request, params: { a: 1 } }],
     ['params over 4 MB', { ...request, params: ['a'.repeat(4 * 1024 * 1024)] }],
+    ['params under 4 MB in characters but over it in UTF-8 bytes', { ...request, params: ['ế'.repeat(1_500_000)] }],
     ['null', null],
     ['a string', 'apiX'],
   ])('ignores a message from its frame with %s', async (_name, data) => {
-    const t = start(async () => ({ structuredContent: { result: 1 }, content: [] }));
+    const t = start(async () => done(1));
     await t.send(data);
     expect(t.calls).toEqual([]);
     expect(posted).toEqual([]);
   });
 
   it('takes params of exactly 4 MB', async () => {
-    const t = start(async () => ({ structuredContent: { result: 1 }, content: [] }));
+    const t = start(async () => done(1));
     await t.send({ ...request, params: ['a'.repeat(4 * 1024 * 1024 - 4)] });
     expect(t.calls).toHaveLength(1);
+  });
+
+  it('runs at most 2 calls at a time and the rest in the order they came, as slots free up', async () => {
+    const release: (() => void)[] = [];
+    const t = start((call) => new Promise((r) => release.push(() => r(done((call.arguments as { fn: string }).fn)))));
+    for (const id of [1, 2, 3, 4, 5]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id, fn: `apiN${id}` }, source: frameWindow as unknown as Window }));
+    await wait();
+    expect(t.calls.map((c) => (c.arguments as { fn: string }).fn)).toEqual(['apiN1', 'apiN2']);
+    release.shift()!();
+    await wait();
+    expect(t.calls.map((c) => (c.arguments as { fn: string }).fn)).toEqual(['apiN1', 'apiN2', 'apiN3']);
+    release.shift()!();
+    release.shift()!();
+    await wait();
+    expect(t.calls.map((c) => (c.arguments as { fn: string }).fn)).toEqual(['apiN1', 'apiN2', 'apiN3', 'apiN4', 'apiN5']);
+    expect(posted.map((p) => (p.message as { id: number }).id)).toEqual([1, 2, 3]);
+  });
+
+  it('frees the slot when a call fails, so the queue goes on', async () => {
+    let n = 0;
+    const t = start(() => (n++ < 2 ? Promise.reject(new Error('boom')) : Promise.resolve(done(1))));
+    for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id }, source: frameWindow as unknown as Window }));
+    await wait();
+    expect(t.calls).toHaveLength(3);
   });
 
   it('drops a reply for a page that has been replaced by another result in the meantime', async () => {
@@ -237,9 +299,21 @@ describe('page card actions (google.script.run from the page)', () => {
     const t = start(() => new Promise((r) => (answer = r)));
     await t.send(request);
     t.app.ontoolresult(page('<p>trang khác</p>'));
-    answer({ structuredContent: { result: 1 }, content: [] });
-    await new Promise((r) => setTimeout(r, 5));
+    answer(done(1));
+    await wait();
     expect(posted).toEqual([]);
+  });
+
+  it('does not start a call that waited in the queue while its page was replaced', async () => {
+    const release: (() => void)[] = [];
+    const t = start(() => new Promise((r) => release.push(() => r(done(1)))));
+    for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id }, source: frameWindow as unknown as Window }));
+    await wait();
+    t.app.ontoolresult(page('<p>trang khác</p>'));
+    release.shift()!();
+    release.shift()!();
+    await wait();
+    expect(t.calls).toHaveLength(2);
   });
 
   it('keeps the frame\'s sandbox at allow-scripts only', () => {
