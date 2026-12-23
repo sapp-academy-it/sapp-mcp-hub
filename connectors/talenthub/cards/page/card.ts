@@ -7,6 +7,7 @@ import {
   ACTION_META_KEY,
   CARD_ACTION_TIMEOUT_MS,
   MAX_ACTIONS_IN_FLIGHT,
+  MAX_ACTIONS_WAITING,
   PAGE_ACTION_TOOL,
   readActionRequest,
   TOO_LARGE_MESSAGE,
@@ -82,7 +83,7 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
     };
     const fail = (message: string) => reply({ sappHubReply: true, id: request.id, ok: false, message });
     const pageToken = token;
-    if (!pageToken) return fail(ACTION_FAILED_MESSAGE);
+    if (!pageToken || waiting.length >= MAX_ACTIONS_WAITING) return fail(ACTION_FAILED_MESSAGE);
     waiting.push(() => {
       const done = () => {
         running -= 1;
@@ -90,11 +91,15 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
       };
       if (!current()) return done();
       // The wait is longer than the hub's own, so an action that takes a minute is not shown as failed while it still writes.
-      app
-        .callServerTool(
-          { name: PAGE_ACTION_TOOL, arguments: { fn: request.fn, params: request.params, token: pageToken } },
-          { timeout: CARD_ACTION_TIMEOUT_MS },
-        )
+      // `new Promise` turns a throw before any promise exists into a failed call, so the slot is always freed.
+      new Promise<Awaited<ReturnType<PageCardApp['callServerTool']>>>((resolve) =>
+        resolve(
+          app.callServerTool(
+            { name: PAGE_ACTION_TOOL, arguments: { fn: request.fn, params: request.params, token: pageToken } },
+            { timeout: CARD_ACTION_TIMEOUT_MS },
+          ),
+        ),
+      )
         .then(
           (result) => {
             const found = actionResult(result._meta);

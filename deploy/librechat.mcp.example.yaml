@@ -10,6 +10,10 @@ mcpServers:
   sapp-talenthub:
     type: streamable-http
     url: https://mcp-hub.example.internal/mcp/talenthub
+    # How long LibreChat waits for one tool call, in ms (its default is 60000, per the LibreChat docs for mcpServers).
+    # A page action may take up to 125 s (the hub waits 120 s for TalentHub): keep this above that, or a slow write
+    # shows as failed in the page while it still completes. Needed only with TALENTHUB_PAGE_TRIAL=true.
+    timeout: 130000
     headers:
       X-Hub-Key: "${HUB_SHARED_KEY}"
       X-User-Email: "{{LIBRECHAT_USER_EMAIL}}"

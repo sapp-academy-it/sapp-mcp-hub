@@ -22,11 +22,14 @@ export const ACTION_META_KEY = 'sapp/talenthub-action';
 /** At most this many actions of one page run at once; the rest wait their turn in the card. */
 export const MAX_ACTIONS_IN_FLIGHT = 2;
 
+/** At most this many wait; a call beyond that fails at once. */
+export const MAX_ACTIONS_WAITING = 20;
+
 export const TOO_LARGE_MESSAGE = 'Dữ liệu gửi đi quá lớn.';
 export const ACTION_FAILED_MESSAGE = 'Không thực hiện được thao tác trên TalentHub.';
 
 /** The capability token: only a page opened for this user may run actions (see src/page-token.ts). */
-export const TOKEN_PATTERN = /^[0-9]{1,16}\.[0-9a-f]{64}$/;
+export const TOKEN_PATTERN = /^[0-9]{1,16}\.[0-9a-f]{8}\.[0-9a-f]{64}$/;
 
 /** What the frame posts to the card: run `fn` with `params`, answer with the same `id`. */
 export interface ActionRequest {

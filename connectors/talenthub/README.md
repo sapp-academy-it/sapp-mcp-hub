@@ -76,10 +76,15 @@ from its arguments.
 `visibility: app` only hides the tool from the list; a call by name is served to anyone. So `talenthub_open_page` gives
 the card, in `_meta` (which the model does not get), a token: an HMAC of the user's email and an expiry (30 minutes),
 signed with a random key kept in memory (new at every start, so a restart ends all tokens; reopen the page). The tool
-refuses a call whose token is missing, expired, changed or made for another user, before TalentHub is asked. The
+refuses a call whose token is expired, changed, made for another user or from a key the hub no longer has, before
+TalentHub is asked: an expired token, or one of an earlier key (a restart), gets the page message "Trang đã hết hạn,
+hãy mở lại trang.", the others "no permission". A call with no token field at all is refused by the strict input schema
+(audit outcome `REFUSED`). The card queues at most 20 waiting calls and fails the rest at once.
+Needs a real host: the card's test for a 413 reads the error text, whose wording the host decides. The
 action's result goes to the card in `_meta` too, never in the text. The hub waits for TalentHub up to 120 s, the most it
 allows (`TALENTHUB_TIMEOUT_MS` does not apply to it), and the card waits 125 s: an action still running in TalentHub is
-not shown as failed, so a user who retries does not write twice. A request near the 4 MiB cap needs `HUB_BODY_LIMIT`
+not shown as failed, so a user who retries does not write twice. The host's MCP request timeout must be longer than 125 s (LibreChat: `timeout` of the server, 60000 ms by default, set to
+130000 in `deploy/librechat.mcp.example.yaml`), or a slow write shows as failed while it completes. A request near the 4 MiB cap needs `HUB_BODY_LIMIT`
 above its `1mb` default (the example env file sets `5mb`). Not proven yet, needs a real host: whether LibreChat lets a
 card call an app-only tool.
 

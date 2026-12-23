@@ -172,13 +172,13 @@ describe('the token that lets only the page act', () => {
     const open = t.c.tools.find((x) => x.name === 'talenthub_open_page') as ToolDefinition;
     const result = await open.handler({}, CTX);
     const token = await t.tokenFor('hm.one@sapp.edu.vn');
-    expect(token).toMatch(/^[0-9]+\.[0-9a-f]{64}$/);
+    expect(token).toMatch(/^[0-9]+\.[0-9a-f]{8}\.[0-9a-f]{64}$/);
     expect(`${result.text}${JSON.stringify(result.data)}`).not.toMatch(/[0-9a-f]{64}/);
   });
 
   it('is refused when it is missing, and TalentHub is not asked', async () => {
     const t = build(() => ok(1));
-    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', null)).rejects.toThrow();
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', null)).rejects.toThrow();  // the strict schema: no token field, refused before the handler
     // A direct call by name, as a model would make it: no token field at all is refused by the schema, an empty one by the check.
     await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', '')).rejects.toMatchObject({ code: 'NO_PERMISSION' });
     expect(t.calls).toEqual([]);
@@ -191,15 +191,18 @@ describe('the token that lets only the page act', () => {
     expect(t.calls).toEqual([]);
   });
 
-  it('is refused when changed, malformed, or from another hub process (another key)', async () => {
+  it('is refused as no permission when changed or malformed, and with the reopen-the-page message when from another key', async () => {
     const t = build(() => ok(1));
     const other = build(() => ok(1));
     const mine = await t.tokenFor('hm.one@sapp.edu.vn');
     const foreign = await other.tokenFor('hm.one@sapp.edu.vn');
-    const later = `${Number(mine.split('.')[0]) + 1}.${mine.split('.')[1]}`;
-    for (const bad of [swap(mine, (m) => m.replace(/.$/, m.endsWith('0') ? '1' : '0')), later, 'abc', `${mine} `, swap(mine, (m) => m.toUpperCase()), foreign]) {
-      await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', bad)).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+    const [expiry, id, mac] = mine.split('.') as [string, string, string];
+    const later = `${Number(expiry) + 1}.${id}.${mac}`;
+    for (const bad of [swap(mine, (m) => m.replace(/.$/, m.endsWith('0') ? '1' : '0')), later, 'abc', `${mine} `, mine.toUpperCase()]) {
+      await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', bad)).rejects.toMatchObject({ code: 'NO_PERMISSION', message: 'Bạn không có quyền thực hiện việc này.' });
     }
+    // A token of a key this process does not have (a restart): the person is told to reopen, not that rights are gone.
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', foreign)).rejects.toMatchObject({ code: 'NO_PERMISSION', message: 'Trang đã hết hạn, hãy mở lại trang.' });
     expect(t.calls).toEqual([]);
   });
 
@@ -210,7 +213,26 @@ describe('the token that lets only the page act', () => {
     await t.run(GOOD, 'hm.one@sapp.edu.vn', token);
     expect(t.calls).toHaveLength(1);
     t.clock.t += 1;
-    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', token)).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', token)).rejects.toMatchObject({ code: 'NO_PERMISSION', message: 'Trang đã hết hạn, hãy mở lại trang.' });
+  });
+
+  it('keeps another user\'s expired token as no permission, so it does not say whose it was', async () => {
+    const t = build(() => ok(1));
+    const other = await t.tokenFor('ta.one@sapp.edu.vn');
+    t.clock.t += 31 * 60 * 1000;
+    await expect(t.run(GOOD, 'hm.one@sapp.edu.vn', other)).rejects.toMatchObject({ message: 'Bạn không có quyền thực hiện việc này.' });
+  });
+
+  it('stops working for a token minted before a second configure(), which makes a new key', async () => {
+    const c = configurableTalentHubConnector(() => ({ run: async (fn) => (fn === 'mcp_renderPage' ? { ok: true, data: { html: '<p>x</p>' } } : ok(1)) }));
+    const env = { TALENTHUB_DEPLOYMENT_ID: 'dep-1', TALENTHUB_WEB_URL: WEB, GOOGLE_OAUTH_CLIENT_ID: 'cid', GOOGLE_OAUTH_CLIENT_SECRET: 'secret', GOOGLE_OAUTH_REFRESH_TOKEN: 'refresh', TALENTHUB_PAGE_TRIAL: 'true' };
+    const find = (name: string) => c.tools.find((x) => x.name === name) as ToolDefinition;
+    c.configure!(env);
+    const opened = await find('talenthub_open_page').handler({}, CTX);
+    const token = (opened.meta as Record<string, { token: string }>)['sapp/talenthub-page']!.token;
+    await find('talenthub_page_action').handler({ fn: 'apiX', params: [], token }, CTX);
+    c.configure!(env);
+    await expect(find('talenthub_page_action').handler({ fn: 'apiX', params: [], token }, CTX)).rejects.toMatchObject({ message: 'Trang đã hết hạn, hãy mở lại trang.' });
   });
 
   it('is required before the fn and the params are even looked at', async () => {

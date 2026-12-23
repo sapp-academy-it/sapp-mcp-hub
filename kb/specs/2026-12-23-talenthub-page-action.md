@@ -56,7 +56,9 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
    Review found that hiding a tool only changes the list, not who may call it by name, so a model (or text injected
    through CV or job data) could write as the user. Added: `talenthub_open_page` gives the card, in `_meta`, a token
    (HMAC of the user's email and an expiry 30 minutes ahead, signed with 32 random bytes kept in memory and new at every
-   start); the tool refuses a missing, expired, changed or other-user token before calling TalentHub.
+   start); the tool refuses an expired, changed, other-user or unknown-key token before calling TalentHub (an expired or
+   unknown-key one with the page message "Trang đã hết hạn, hãy mở lại trang.", the others as no permission). A call
+   with no token field at all is refused by the strict input schema (audit outcome `REFUSED`, not `NO_PERMISSION`).
 4. When the tool is called, then TalentHub's `mcp_action` is asked with `caller` equal to the signed-in email, and an
    argument that tries to set `caller` or any other extra field is refused before TalentHub is called. → AC2
 5. When `fn` does not match the pattern, or `params` is not an array, or its JSON text is over 4 MiB in UTF-8 bytes, then the call is
@@ -72,9 +74,12 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
    lower, and every other TalentHub tool keeps `TALENTHUB_TIMEOUT_MS`. → AC1, AC3
 10. When a page fires many actions at once, then the card runs at most 2 at a time and the rest in order, and waits
     for the hub 125 s, longer than the hub waits for TalentHub, so a slow write is not shown as failed. → AC1
-11. When a call to the tool has no token, an empty or changed one, an expired one or another user's, then it is refused
-    and TalentHub is not called. → AC2
-12. When the other TalentHub tools and the mini apps are used, then their answers are as before; `talenthub_open_page`
+11. When a call to the tool has no token field, an empty or changed token, an expired one, one of an earlier key or
+    another user's, then it is refused and TalentHub is not called; an expired or earlier-key token says the page
+    expired and must be reopened. → AC2
+12. When more than 20 calls wait in the card, or the host call throws at once, then the extra call fails with the
+    generic message and the slot is freed. → AC1
+13. When the other TalentHub tools and the mini apps are used, then their answers are as before; `talenthub_open_page`
    still sends the page only in `_meta`, and its wording says the page can act and stays marked as a trial. → AC3
 
 ## Risks to cover
@@ -95,6 +100,8 @@ Intent: kb/intent/2026-12-23-talenthub-page-action.md
    `mcp_action` only).
 9. Whether LibreChat's MCP Apps host lets a card call an app-only tool is not known; the mini-app data tool assumes it
    can. If it cannot, every action fails at the card, and the card shows the failure handler's message, not a blank.
+10. Also needing a real host: LibreChat's per-server request timeout (`timeout`, 60 s by default) must be above 125 s,
+    and the card's reading of a 413 (by its error text) depends on the wording the host gives.
 
 ## To clarify
 

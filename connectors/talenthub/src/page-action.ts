@@ -9,6 +9,8 @@ import type { PageTokens } from './page-token';
 
 export { PAGE_ACTION_TOOL };
 
+export const EXPIRED_MESSAGE = 'Trang đã hết hạn, hãy mở lại trang.';
+
 /** The page with `google.script.run` defined at the start of its <head>, before the page's own scripts run. */
 export function withActionShim(html: string): string {
   return insertAtHead(html, shimScript.trim());
@@ -26,7 +28,10 @@ export function pageActionTool(call: Call, tokens: () => PageTokens): ToolDefini
     inputSchema: z.object({ fn: z.string(), params: z.array(z.unknown()), token: z.string() }).strict(),
     async handler(args, context) {
       // Visibility "app" only hides the tool from the list: a call by name is served, so the card's token decides.
-      if (!tokens().verify(args.token, context.identity.email)) throw new HubError('NO_PERMISSION');
+      const checked = tokens().verify(args.token, context.identity.email);
+      // A page left open past its time, or open while the hub restarted, is told to reopen: not that it lost its rights.
+      if (checked === 'expired') throw new HubError('NO_PERMISSION', EXPIRED_MESSAGE);
+      if (checked !== 'ok') throw new HubError('NO_PERMISSION');
       if (!ACTION_FN_PATTERN.test(args.fn) || paramsBytes(args.params) > MAX_ACTION_PARAMS_BYTES) {
         throw new HubError('INVALID_INPUT');
       }

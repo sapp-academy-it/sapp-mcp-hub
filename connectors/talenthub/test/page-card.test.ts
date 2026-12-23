@@ -286,6 +286,27 @@ describe('page card actions (google.script.run from the page)', () => {
     expect(posted.map((p) => (p.message as { id: number }).id)).toEqual([1, 2, 3]);
   });
 
+  it('frees the slot and fails the call when the host call throws at once, instead of returning a promise', async () => {
+    let n = 0;
+    const t = start(() => {
+      if (n++ < 2) throw new Error('bridge closed');
+      return Promise.resolve(done(1));
+    });
+    for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id }, source: frameWindow as unknown as Window }));
+    await wait();
+    expect(t.calls).toHaveLength(3);
+    expect(posted.map((p) => `${(p.message as { id: number }).id}:${(p.message as { ok: boolean }).ok}`)).toEqual(['1:false', '2:false', '3:true']);
+  });
+
+  it('queues at most 20 waiting calls and fails the next one at once with the generic message', async () => {
+    const t = start(() => new Promise(() => undefined));
+    for (let id = 1; id <= 23; id++) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id }, source: frameWindow as unknown as Window }));
+    await wait();
+    // 2 running, 20 waiting, the 23rd refused.
+    expect(t.calls).toHaveLength(2);
+    expect(posted).toEqual([{ message: { sappHubReply: true, id: 23, ok: false, message: 'Không thực hiện được thao tác trên TalentHub.' }, origin: '*' }]);
+  });
+
   it('frees the slot when a call fails, so the queue goes on', async () => {
     let n = 0;
     const t = start(() => (n++ < 2 ? Promise.reject(new Error('boom')) : Promise.resolve(done(1))));

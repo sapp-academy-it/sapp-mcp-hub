@@ -39,7 +39,7 @@ describe('talenthub_open_page (trial)', () => {
     expect(withoutShim(meta.html)).toBe(PAGE);
     expect(meta.html.startsWith('<!DOCTYPE html><script>')).toBe(true);
     expect(meta.link).toBe(WEB);
-    expect(meta.token).toMatch(/^[0-9]+\.[0-9a-f]{64}$/);
+    expect(meta.token).toMatch(/^[0-9]+\.[0-9a-f]{8}\.[0-9a-f]{64}$/);
     expect(`${result.text}${JSON.stringify(result.data)}`).not.toContain('Nguyễn Văn A');
   });
 
