@@ -3,7 +3,8 @@
 // The page is TalentHub's own code. It runs in an iframe with `sandbox="allow-scripts"` only: no same origin, so it
 // cannot read or change this card's document; no top navigation, popups or forms. The card's MCP Apps connection
 // listens to `window.parent` only, so a message the page posts is not taken as the host's. A message the page posts to
-// `window.top` reaches the host itself, which must check its source (the MCP Apps host bridge does).
+// `window.top` reaches the host itself, which must check its source (the MCP Apps host bridge does). The one thing the
+// card does for the page is run its `google.script.run` calls through the hub (see card.ts).
 
 import { safeLink, type CardResult } from '../jobs/render';
 import { readPageMeta } from './meta';
@@ -50,7 +51,7 @@ export function renderPage(root: HTMLElement, result: CardResult, open: (url: st
   }
 
   const bar = el(doc, 'header', 'bar');
-  bar.append(el(doc, 'h1', undefined, 'TalentHub'), el(doc, 'span', 'tag', 'Bản thử · chỉ xem'));
+  bar.append(el(doc, 'h1', undefined, 'TalentHub'), el(doc, 'span', 'tag', 'Bản thử'));
   const safe = safeLink(link);
   if (safe) {
     const button = el(doc, 'button', 'btn', 'Mở trong TalentHub');

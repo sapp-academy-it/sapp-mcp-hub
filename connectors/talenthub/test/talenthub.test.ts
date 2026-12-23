@@ -252,6 +252,8 @@ describe('configurable talenthub connector', () => {
     t.c.configure!(full);
     expect(t.made).toEqual([
       { deploymentId: 'dep-1', clientId: 'cid', clientSecret: 'secret', refreshToken: 'refresh', devMode: true, timeoutMs: 5000 },
+      // The client of page actions: the same account, but waits as long as the hub allows.
+      { deploymentId: 'dep-1', clientId: 'cid', clientSecret: 'secret', refreshToken: 'refresh', devMode: true, timeoutMs: 120000 },
     ]);
     await expect(t.callList()).resolves.toMatchObject({ data: { jobs: [{ jobId: 'JOB-THU-BCS-01', link: 'https://talenthub.example/exec' }] } });
   });

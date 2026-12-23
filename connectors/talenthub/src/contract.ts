@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_BYTES, paramsBytes } from '../cards/page/protocol';
 
 /**
  * The functions TalentHub's Apps Script exposes to the hub. CONTRACT.md describes the same thing for
@@ -110,7 +111,24 @@ export const functions = {
         .refine((html) => utf8Bytes(html) <= PAGE_MAX_BYTES),
     }),
   },
+  /**
+   * Trial, outside version 1: runs one api function of the TalentHub web app page as the caller, for a button of the
+   * page shown by `talenthub_open_page` (see CONTRACT.md, "Trial: mcp_action"). It may also answer ACTION_FAILED.
+   */
+  mcp_action: {
+    args: z.object({
+      fn: z.string().regex(ACTION_FN_PATTERN),
+      params: z.array(z.unknown()).refine((params) => paramsBytes(params) <= MAX_ACTION_PARAMS_BYTES),
+    }),
+    data: z.object({ result: z.unknown() }).refine((data) => 'result' in data),
+  },
 } as const;
+
+/** Functions that may answer ACTION_FAILED with the message their api function threw. */
+export const ACTION_FUNCTIONS: ReadonlySet<FunctionName> = new Set(['mcp_action']);
+
+/** The longest ACTION_FAILED message accepted from TalentHub. */
+export const ACTION_FAILED_MAX_CHARS = 300;
 
 /**
  * Functions whose answers are never kept in the hub's read cache. The mini app list and page have their own cache
@@ -121,6 +139,7 @@ export const UNCACHED_FUNCTIONS: ReadonlySet<FunctionName> = new Set([
   'mcp_listMiniApps',
   'mcp_miniAppPage',
   'mcp_miniAppData',
+  'mcp_action',
 ]);
 
 export type FunctionName = keyof typeof functions;
@@ -128,9 +147,18 @@ export type FunctionArgs<F extends FunctionName> = z.input<(typeof functions)[F]
 export type FunctionData<F extends FunctionName> = z.output<(typeof functions)[F]['data']>;
 
 /** What every function returns: its data, or one of the error codes. */
-export function envelopeSchema<D extends z.ZodType>(data: D) {
+export function envelopeSchema<D extends z.ZodType>(data: D, actionFailed = false) {
   return z.union([
     z.object({ ok: z.literal(true), data }),
     z.object({ ok: z.literal(false), error: z.object({ code: z.enum(CONTRACT_ERROR_CODES) }) }),
+    // Only `mcp_action` may answer this: its message is the page's to read, a failure of any other function is not.
+    ...(actionFailed
+      ? [
+          z.object({
+            ok: z.literal(false),
+            error: z.object({ code: z.literal('ACTION_FAILED'), message: z.string().max(ACTION_FAILED_MAX_CHARS) }),
+          }),
+        ]
+      : []),
   ]);
 }
