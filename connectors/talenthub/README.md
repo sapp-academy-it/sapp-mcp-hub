@@ -1,17 +1,27 @@
 # talenthub connector
 
-The TalentHub page in the chat, for the signed-in user, with its buttons. Served at `/mcp/talenthub`.
+TalentHub for the signed-in user: job list and recruiting report for the assistant, and the TalentHub page with its
+buttons in a card. Served at `/mcp/talenthub`.
 
 | Tool | Calls | Does |
 |---|---|---|
+| `talenthub_jobs` | `mcp_action` → `apiDanhSachJob` | Jobs the user may see: id, title, division, level, headcount, status, dates, days left, SLA, TA names; filter by status, division or due within N days |
+| `talenthub_report` | `mcp_action` → `apiBaoCao` | The recruiting report of a period (month, quarter, year, to date, or from/to): headline figures, time to fill by job/source/level, SLA by step, overdue by division, funnel, hires per TA (names) |
 | `talenthub_open_page` | `mcp_renderPage` | Shows the TalentHub web app page built for the user in a card |
 | `talenthub_page_action` (pages only) | `mcp_action` | Runs one api function of that page as the user, for a button of the page |
 
-Both are served only when `TALENTHUB_PAGE_TRIAL=true`; otherwise the connector serves no tool, a client's `tools/list`
+All four are served only when `TALENTHUB_PAGE_TRIAL=true` (TalentHub runs both functions only in its `THU` mode); otherwise the connector serves no tool, a client's `tools/list`
 on it fails ("Method not found"), and it is best left out of `HUB_CONNECTORS`. They call TalentHub's
 Apps Script functions through the Apps Script API, as one system account, passing the signed-in user's email.
 TalentHub applies its own permissions; the connector holds no business rule. The functions are described in
-[CONTRACT.md](CONTRACT.md). No tool gives the model TalentHub data: the page goes to the card only.
+[CONTRACT.md](CONTRACT.md).
+
+The two read tools run one api function the hub fixes; the model never names a function. Their answer is rebuilt
+from named fields only: no candidate data, no email of anyone (a TA shows by name, an entry that is an email is
+left out), at most 200 rows per list with the count of the rest. They wait up to 120 s, like a page action. An
+`ACTION_FAILED` (TalentHub's api function threw: no right to that part, or a failure) reaches the model as the hub's
+own text naming both causes, never TalentHub's message. Each `talenthub_jobs` call makes TalentHub reload its job list
+(its shared job cache is cleared) and write one `XEM` line to its log, as the web app's refresh does. The page goes to the card only.
 
 ## The page card
 
