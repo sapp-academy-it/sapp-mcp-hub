@@ -1,8 +1,8 @@
 import type { ToolDefinition } from '@sapp-mcp-hub/core';
 import type { AppsScriptClient } from '@sapp-mcp-hub/google';
 import { describe, expect, it } from 'vitest';
-import { insertAtHead } from '../src/apps';
-import { configurableTalentHubConnector, createTalentHubConnector } from '../src/index';
+import { insertAtHead } from '../src/page-action';
+import { configurableTalentHubConnector, createTalentHubConnector, talentHubCaller } from '../src/index';
 import { withoutShim } from './shim-helpers';
 
 const WEB = 'https://talenthub.example/exec';
@@ -26,7 +26,6 @@ function build(answer: (fn: string, params: unknown[]) => unknown, opts: { pageT
     client: clientOf('normal', answer),
     actionClient: opts.actionAnswer ? clientOf('action', opts.actionAnswer) : undefined,
     webUrl: WEB,
-    cacheMs: 60_000,
     pageTrial: opts.pageTrial ?? true,
     now: () => clock.t,
   });
@@ -154,12 +153,12 @@ describe('talenthub_page_action', () => {
     expect(asked).toBe(2);
   });
 
-  it('runs on the action client when there is one, and leaves the other tools on the normal one', async () => {
-    const t = build(() => ({ ok: true, data: { items: [] } }), { actionAnswer: () => ok(1) });
+  it('runs on the action client when there is one, and leaves the page on the normal one', async () => {
+    const t = build(() => ({ ok: true, data: { html: '<p>x</p>' } }), { actionAnswer: () => ok(1) });
     await t.run({ fn: 'apiX', params: [] });
-    const pending = t.c.tools.find((x) => x.name === 'talenthub_pending_approvals') as ToolDefinition;
-    await pending.handler({}, CTX);
-    expect(t.calls.map((c) => `${c.client}:${c.fn}`)).toEqual(['action:mcp_action', 'normal:mcp_pendingApprovals']);
+    const open = t.c.tools.find((x) => x.name === 'talenthub_open_page') as ToolDefinition;
+    await open.handler({}, CTX);
+    expect(t.calls.map((c) => `${c.client}:${c.fn}`)).toEqual(['action:mcp_action', 'normal:mcp_renderPage']);
   });
 });
 
@@ -241,11 +240,10 @@ describe('the token that lets only the page act', () => {
   });
 });
 
-describe('the ACTION_FAILED code on the other TalentHub functions', () => {
-  it('is still an upstream failure there', async () => {
-    const t = build(() => ({ ok: false, error: { code: 'ACTION_FAILED', message: 'chi tiết nội bộ' } }));
-    const pending = t.c.tools.find((x) => x.name === 'talenthub_pending_approvals') as ToolDefinition;
-    await expect(pending.handler({}, CTX)).rejects.toMatchObject({ code: 'UPSTREAM_FAILED', message: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.' });
+describe('the ACTION_FAILED code on the other TalentHub function', () => {
+  it('is still an upstream failure for mcp_renderPage, its message not passed on', async () => {
+    const call = talentHubCaller({ client: { run: async () => ({ ok: false, error: { code: 'ACTION_FAILED', message: 'chi tiết nội bộ' } }) } });
+    await expect(call('mcp_renderPage', 'hm.one@sapp.edu.vn', {})).rejects.toMatchObject({ code: 'UPSTREAM_FAILED', message: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.' });
   });
 });
 
@@ -279,7 +277,7 @@ describe('the trial switch for the action tool', () => {
         async run(fn) {
           used.push(`${label}:${fn}`);
           if (fn === 'mcp_renderPage') return { ok: true, data: { html: '<p>x</p>' } };
-          return fn === 'mcp_action' ? ok(1) : { ok: true, data: { items: [] } };
+          return ok(1);
         },
       };
     });
@@ -290,8 +288,8 @@ describe('the trial switch for the action tool', () => {
     const token = (opened.meta as Record<string, { token: string }>)['sapp/talenthub-page']!.token;
     used.length = 0;
     await find('talenthub_page_action').handler({ fn: 'apiX', params: [], token }, CTX);
-    await find('talenthub_pending_approvals').handler({}, CTX);
-    expect(used).toEqual(['120000:mcp_action', '8000:mcp_pendingApprovals']);
+    await find('talenthub_open_page').handler({}, CTX);
+    expect(used).toEqual(['120000:mcp_action', '8000:mcp_renderPage']);
   });
 });
 

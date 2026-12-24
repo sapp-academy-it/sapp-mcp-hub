@@ -17,31 +17,6 @@ export interface ContractRequest<A> {
 /** Codes TalentHub may answer with; anything else counts as an upstream failure. */
 export const CONTRACT_ERROR_CODES = ['NO_PERMISSION', 'NOT_FOUND', 'INVALID_INPUT'] as const;
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-
-/** Job ids as TalentHub writes them, like JOB-THU-BCS-01. */
-export const JOB_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
-
-/** A screen's id, like "overview": it becomes part of a tool name and a page address, so it is kept plain. */
-export const APP_ID_PATTERN = /^[a-z][a-z0-9-]{0,30}$/;
-/** A screen's data action, like "load" or "byDivision". */
-export const APP_ACTION_PATTERN = /^[a-z][A-Za-z0-9_-]{0,39}$/;
-/** The largest parameters a page may send with one action, as JSON text. */
-export const MAX_APP_PARAMS_CHARS = 10_000;
-
-export const jobSchema = z.object({
-  jobId: z.string().min(1),
-  title: z.string(),
-  division: z.string(),
-  level: z.string(),
-  headcount: z.number().int().nonnegative(),
-  status: z.string(),
-  openedOn: date.nullable(),
-  dueOn: date.nullable(),
-  daysLeft: z.number().int().nullable(),
-});
-export type Job = z.infer<typeof jobSchema>;
-
 /** The largest page `mcp_renderPage` may return; a larger one counts as a failure of TalentHub. */
 export const PAGE_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -50,54 +25,6 @@ function utf8Bytes(text: string): number {
 }
 
 export const functions = {
-  mcp_listJobs: {
-    args: z.object({ status: z.string().min(1).max(40).optional(), division: z.string().min(1).max(80).optional() }),
-    data: z.object({ jobs: z.array(jobSchema) }),
-  },
-  mcp_jobOverview: {
-    args: z.object({ jobId: z.string().regex(JOB_ID_PATTERN) }),
-    data: z.object({
-      job: jobSchema,
-      stages: z.array(z.object({ stage: z.string(), applications: z.number().int().nonnegative() })),
-    }),
-  },
-  mcp_overdueJobs: {
-    args: z.object({ withinDays: z.number().int().min(0).max(60) }),
-    data: z.object({ jobs: z.array(jobSchema) }),
-  },
-  mcp_pendingApprovals: {
-    args: z.object({}),
-    data: z.object({
-      items: z.array(
-        z.object({
-          approvalId: z.string().min(1),
-          kind: z.string(),
-          jobId: z.string().nullable(),
-          title: z.string(),
-          createdAt: z.iso.datetime({ offset: true }),
-        }),
-      ),
-    }),
-  },
-  /** The screens the caller may use as mini apps. Entries are checked one by one by the hub (see apps.ts). */
-  mcp_listMiniApps: {
-    args: z.object({}),
-    data: z.object({ apps: z.array(z.unknown()) }),
-  },
-  /** The page of one screen: one self-contained HTML document, the same for every caller, holding no data. */
-  mcp_miniAppPage: {
-    args: z.object({ appId: z.string().regex(APP_ID_PATTERN) }),
-    data: z.object({ html: z.string() }),
-  },
-  /** One data action of one screen, within the caller's rights. "load" is the action a screen opens with. */
-  mcp_miniAppData: {
-    args: z.object({
-      appId: z.string().regex(APP_ID_PATTERN),
-      action: z.string().regex(APP_ACTION_PATTERN),
-      params: z.record(z.string(), z.unknown()).refine((p) => JSON.stringify(p).length <= MAX_APP_PARAMS_CHARS),
-    }),
-    data: z.record(z.string(), z.unknown()),
-  },
   /**
    * Trial, outside version 1: the TalentHub web app page built for the caller, shown in a card. The page holds
    * candidate data, so it goes to the card only (see CONTRACT.md, "Trial: mcp_renderPage").
@@ -129,18 +56,6 @@ export const ACTION_FUNCTIONS: ReadonlySet<FunctionName> = new Set(['mcp_action'
 
 /** The longest ACTION_FAILED message accepted from TalentHub. */
 export const ACTION_FAILED_MAX_CHARS = 300;
-
-/**
- * Functions whose answers are never kept in the hub's read cache. The mini app list and page have their own cache
- * (apps.ts), and a mini app data call must be refused as soon as TalentHub removes the caller's role.
- */
-export const UNCACHED_FUNCTIONS: ReadonlySet<FunctionName> = new Set([
-  'mcp_renderPage',
-  'mcp_listMiniApps',
-  'mcp_miniAppPage',
-  'mcp_miniAppData',
-  'mcp_action',
-]);
 
 export type FunctionName = keyof typeof functions;
 export type FunctionArgs<F extends FunctionName> = z.input<(typeof functions)[F]['args']>;
