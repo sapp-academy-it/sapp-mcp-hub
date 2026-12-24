@@ -3,6 +3,7 @@ issue: 21
 description: "Two TalentHub read tools for the model, through mcp_action with a function the hub fixes: the job list and the recruiting report, without candidate data or staff emails"
 type: task
 focus: P1
+spec: kb/specs/2026-12-24-talenthub-read-tools.md
 ---
 
 # TalentHub read tools for the model, through mcp_action
