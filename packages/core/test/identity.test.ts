@@ -99,6 +99,42 @@ describe('headerIdentity', () => {
     });
   });
 
+  describe('hasKey: the right shared key, whatever the email', () => {
+    const PLACEHOLDER = '{{LIBRECHAT_USER_EMAIL}}';
+    it.each([
+      ['a valid email', headers(KEY, 'a@sapp.edu.vn')],
+      ['the email placeholder left unreplaced', headers(KEY, PLACEHOLDER)],
+      ['an email of another domain', headers(KEY, 'a@gmail.com')],
+      ['an email header sent twice', headers(KEY, ['a@sapp.edu.vn', 'b@sapp.edu.vn'])],
+      ['no email header, the plain key', { 'x-hub-key': KEY }],
+      ['no email header, the combined form with the placeholder', { 'x-hub-key': `${KEY}:${PLACEHOLDER}` }],
+      ['no email header, the combined form with no email part', { 'x-hub-key': `${KEY}:` }],
+    ])('is true with %s', (_label, bag) => {
+      expect(resolver.hasKey?.(bag)).toBe(true);
+    });
+
+    it.each([
+      ['no key header', { 'x-user-email': 'a@sapp.edu.vn' }],
+      ['an empty key', headers('', PLACEHOLDER)],
+      ['a wrong key', headers('w'.repeat(32), PLACEHOLDER)],
+      ['the key with one character more', headers(`${KEY}k`, PLACEHOLDER)],
+      ['the key cut short', headers(KEY.slice(1), PLACEHOLDER)],
+      ['the key header sent twice', headers([KEY, KEY], PLACEHOLDER)],
+      ['a combined value next to an email header', headers(`${KEY}:${PLACEHOLDER}`, PLACEHOLDER)],
+      ['a combined value with a wrong key', { 'x-hub-key': `${'w'.repeat(32)}:${PLACEHOLDER}` }],
+    ])('is false with %s', (_label, bag) => {
+      expect(resolver.hasKey?.(bag)).toBe(false);
+    });
+
+    it('accepts a shared key that itself contains ":", in both forms', () => {
+      const colon = headerIdentity({ sharedKey: 'abc:def:0123456789xyz', allowedDomain: 'sapp.edu.vn' });
+      expect(colon.hasKey?.({ 'x-hub-key': 'abc:def:0123456789xyz' })).toBe(true);
+      expect(colon.hasKey?.({ 'x-hub-key': `abc:def:0123456789xyz:${PLACEHOLDER}` })).toBe(true);
+      expect(colon.hasKey?.({ 'x-hub-key': 'abc:def:0123456789xyz', 'x-user-email': PLACEHOLDER })).toBe(true);
+      expect(colon.hasKey?.({ 'x-hub-key': 'abc:def' })).toBe(false);
+    });
+  });
+
   it('refuses to start with a shared key shorter than 16 characters', () => {
     expect(() => headerIdentity({ sharedKey: 'short', allowedDomain: 'sapp.edu.vn' })).toThrow(
       'The shared key must be at least 16 characters.',

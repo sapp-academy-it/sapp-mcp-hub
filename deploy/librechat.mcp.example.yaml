@@ -20,3 +20,6 @@ mcpServers:
 # An MCP server created in the LibreChat UI (for testing) sets one header instead, with no X-User-Email:
 #   X-Hub-Key: <HUB_SHARED_KEY>:<email>
 # Every call through it runs as that one email, and whoever types it learns the shared key.
+# A server created by an admin through SAPP Copilot's API (POST /api/mcp/servers) can carry the same two headers,
+# with X-User-Email: "{{LIBRECHAT_USER_EMAIL}}"; Copilot probes it once with the placeholder unreplaced, and the
+# hub answers that probe with the handshake and the fixed tool list only. Such a server has no timeout setting (60 s).

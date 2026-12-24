@@ -2,9 +2,11 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import {
   CONNECTOR_ID_PATTERN,
   createConnectorServer,
+  isKeyOnlyRequest,
   loadExtras,
   type AuditLog,
   type Connector,
+  type Identity,
   type IdentityResolver,
   type Limiter,
 } from '@sapp-mcp-hub/core';
@@ -22,6 +24,8 @@ export interface HubOptions {
 function jsonError(code: string, message: string) {
   return { error: { code, message } };
 }
+
+const UNAUTHENTICATED = jsonError('UNAUTHENTICATED', 'Missing or invalid credentials.');
 
 export function createHubApp(options: HubOptions): Express {
   const byId = new Map(options.connectors.map((connector) => [connector.id, connector]));
@@ -42,8 +46,12 @@ export function createHubApp(options: HubOptions): Express {
     '/mcp/:id',
     (req, res, next) => {
       const identity = options.identity.resolve(req.headers);
-      if (!identity) {
-        res.status(401).json(jsonError('UNAUTHENTICATED', 'Missing or invalid credentials.'));
+      // The right key with no usable email: a client probing the server before any user exists (SAPP Copilot checks
+      // a server it stores with `{{LIBRECHAT_USER_EMAIL}}` still unreplaced). It gets the handshake and the fixed
+      // tool list only, decided once the body is read.
+      const keyOnly = !identity && options.identity.hasKey?.(req.headers) === true;
+      if (!identity && !keyOnly) {
+        res.status(401).json(UNAUTHENTICATED);
         return;
       }
       const id = req.params.id;
@@ -59,8 +67,14 @@ export function createHubApp(options: HubOptions): Express {
     express.json({ limit: options.bodyLimit ?? '1mb' }),
     async (req, res) => {
       const connector = res.locals.connector as Connector;
-      const extras = await loadExtras(connector, res.locals.identity, req.body, options);
-      const { server, auditRefusedCalls } = createConnectorServer(connector, res.locals.identity, options, extras);
+      const identity = (res.locals.identity as Identity | null) ?? null;
+      if (identity === null && !isKeyOnlyRequest(req.body)) {
+        res.status(401).json(UNAUTHENTICATED);
+        return;
+      }
+      // Without an email nothing is asked of the connector's outside system: no extras, only its fixed tools.
+      const extras = identity === null ? undefined : await loadExtras(connector, identity, req.body, options);
+      const { server, auditRefusedCalls } = createConnectorServer(connector, identity, options, extras);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on('close', () => {
         void transport.close();

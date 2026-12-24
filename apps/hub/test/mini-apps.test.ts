@@ -86,17 +86,37 @@ async function start(appsCacheMs = 300_000, options: { cacheMs?: number; maxConc
     clients.push(client);
     return client;
   };
+  /** A client with the right key and the email placeholder left unreplaced, as SAPP Copilot probes a server. */
+  const probe = async () => {
+    const client = new Client({ name: 'probe', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(url, { requestInit: { headers: { 'x-hub-key': KEY, 'x-user-email': '{{LIBRECHAT_USER_EMAIL}}' } } }),
+    );
+    clients.push(client);
+    return client;
+  };
   const advance = (ms: number) => {
     clock += ms;
   };
   const close = () => Promise.all(clients.map((c) => c.close()));
-  return { talentHub, audit, as, advance, close };
+  return { talentHub, audit, as, probe, advance, close };
 }
 
 const screenTools = (tools: { name: string }[]) => tools.map((t) => t.name).filter((n) => n.startsWith('talenthub_screen_') || n === 'talenthub_mini_app_data');
 const text = (result: unknown) => ((result as { content: { text: string }[] }).content[0]?.text ?? '');
 
 describe('TalentHub mini apps through the hub', () => {
+  it('lists only the fixed tools to a probe with no usable email, without asking TalentHub anything', async () => {
+    const { talentHub, audit, probe, close } = await start();
+    const client = await probe();
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    await close();
+    expect(screenTools(names.map((name) => ({ name })))).toEqual([]);
+    expect(names).toEqual(expect.arrayContaining(['talenthub_list_jobs', 'talenthub_pending_approvals']));
+    expect(talentHub.calls).toEqual([]);
+    expect(audit).toEqual([]);
+  });
+
   it('lists, for each person, exactly the screens their role allows, plus the data tool for pages only', async () => {
     const hub = await start();
     const admin = await (await hub.as(ADMIN)).listTools();

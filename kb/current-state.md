@@ -6,6 +6,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 
 - The hub is a TypeScript pnpm workspace: `apps/hub` (Express, stateless MCP per connector at `/mcp/<id>`, `/healthz`).
 - Identity: shared key + user email of one allowed domain, as two headers or one `<key>:<email>` header (`packages/core/src/identity.ts`).
+- Key without usable email: handshake and fixed tool list only (`kb/specs/2026-12-23-catalog-handshake.md`).
 - Every tool call writes one JSON audit line without arguments or results; unexpected errors show a generic message.
 - Connectors are listed in `connectors/registry`: `example` (tool `example_ping`) and `talenthub` (four read tools, plus a trial tool).
 - MCP App cards: a connector may serve `ui://<id>/<name>.html` pages; `packages/card-kit` builds `connectors/*/cards/*` into one HTML each.
