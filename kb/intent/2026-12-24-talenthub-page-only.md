@@ -3,6 +3,7 @@ issue: 19
 description: "The TalentHub connector serves only the page (talenthub_open_page) and its button tool; the four data tools and the per-screen mini-app tools, which call TalentHub functions that do not exist, are removed"
 type: task
 focus: P1
+spec: kb/specs/2026-12-24-talenthub-page-only.md
 ---
 
 # TalentHub connector: the page only
