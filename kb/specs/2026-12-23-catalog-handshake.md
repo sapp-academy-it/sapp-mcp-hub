@@ -34,7 +34,9 @@ the right shared key whose email is missing, empty, or not a valid email (for ex
    (TalentHub's `talenthub_screen_*` and `talenthub_mini_app_data`). → AC1
 2. When a keyed caller sends any other method (`tools/call`, `resources/list`, `resources/read`,
    `resources/templates/list`, `prompts/...`, an unknown method), alone or inside a batch with allowed messages, then
-   the whole request gets 401 `UNAUTHENTICATED`, the same body as today, and no connector code runs. → AC2
+   the whole request gets 401 `UNAUTHENTICATED`, the same body as today, and no connector code runs. A request
+   refused before its method is read (an unknown connector 404, a body that is not a JSON object or array 400, an
+   oversized body 413) gets that answer, as a caller with an email does. → AC2
 3. When a request has a wrong, missing or empty shared key, then it gets 401 whatever its method and email, as
    today. → AC3
 4. When a request has the right key and a valid email, then every method behaves as today (per-user tools listed,

@@ -279,6 +279,24 @@ describe('a caller with the shared key but no usable email', () => {
     expect(audit).toEqual([]);
   });
 
+  it.each([
+    ['a bare null', 'null', 400],
+    ['a bare number', '7', 400],
+    ['a body that is not JSON', '{not json', 400],
+  ])('gets the same refusal as any caller for %s, and nothing runs', async (_label, body, status) => {
+    const { base, audit } = await startHub();
+    const res = await post(base, '/mcp/example', { 'x-hub-key': KEY, 'x-user-email': PLACEHOLDER }, body);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: { code: 'BAD_REQUEST', message: 'Bad request.' } });
+    expect(audit).toEqual([]);
+  });
+
+  it('gets 404 for a connector that is not registered, as any caller with the key', async () => {
+    const { base } = await startHub();
+    const res = await post(base, '/mcp/talenthub', { 'x-hub-key': KEY, 'x-user-email': PLACEHOLDER });
+    expect(res.status).toBe(404);
+  });
+
   it('gets a batch of allowed messages, a notification included', async () => {
     const { base } = await startHub();
     const batch = [{ jsonrpc: '2.0', method: 'notifications/initialized' }, JSON.parse(listTools), { jsonrpc: '2.0', id: 5, method: 'ping' }];
