@@ -26,7 +26,7 @@ Intent: kb/intent/2026-12-24-talenthub-page-only.md
 
 1. When a caller lists the TalentHub connector's tools with the page trial on, then they are exactly
    `talenthub_open_page` and `talenthub_page_action`, and no `talenthub_screen_*` or `talenthub_mini_app_data` appears,
-   for any caller; with the trial off the list is empty. → AC1
+   for any caller; with the trial off the connector offers no tools at all. → AC1
 2. When a caller calls a removed tool name (`talenthub_list_jobs`, `talenthub_job_overview`, `talenthub_overdue_jobs`,
    `talenthub_pending_approvals`, `talenthub_mini_app_data`, a `talenthub_screen_*` name), then the call is refused as an
    unknown tool and TalentHub is not asked anything. → AC1

@@ -6,10 +6,26 @@
 // `window.top` reaches the host itself, which must check its source (the MCP Apps host bridge does). The one thing the
 // card does for the page is run its `google.script.run` calls through the hub (see card.ts).
 
-import { safeLink, type CardResult } from '../jobs/render';
 import { readPageMeta } from './meta';
 
-export type { CardResult } from '../jobs/render';
+/** What a tool call answers, as the card receives it. */
+export interface CardResult {
+  isError?: boolean;
+  content?: unknown;
+  structuredContent?: unknown;
+  _meta?: unknown;
+}
+
+/** The link if it is an http or https address, else nothing: a card never opens another scheme. */
+export function safeLink(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const GENERIC_ERROR = 'Đã có lỗi khi xử lý yêu cầu.';
 

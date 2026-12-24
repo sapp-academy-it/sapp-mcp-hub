@@ -8,7 +8,7 @@ const WEB = 'https://talenthub.example/exec';
 const PAGE = '<!DOCTYPE html><html><body><div id="app"></div><script>var D0 = {"dons":[{"ten":"Nguyễn Văn A"}]};</script></body></html>';
 const ok = (data: unknown) => ({ ok: true, data });
 
-function connector(answer: (fn: string, params: unknown[]) => unknown, opts: { cacheMs?: number; pageTrial?: boolean } = {}) {
+function connector(answer: (fn: string, params: unknown[]) => unknown, opts: { pageTrial?: boolean } = {}) {
   const calls: { fn: string; params: unknown[] }[] = [];
   const client: AppsScriptClient = {
     async run(fn, params) {
@@ -16,7 +16,7 @@ function connector(answer: (fn: string, params: unknown[]) => unknown, opts: { c
       return answer(fn, params);
     },
   };
-  const c = createTalentHubConnector({ client, webUrl: WEB, cacheMs: opts.cacheMs ?? 0, pageTrial: opts.pageTrial ?? true, now: () => 0 });
+  const c = createTalentHubConnector({ client, webUrl: WEB, pageTrial: opts.pageTrial ?? true, now: () => 0 });
   const tool = c.tools.find((t) => t.name === 'talenthub_open_page') as ToolDefinition;
   const call = (args: unknown = {}, email = 'ta.lead@sapp.edu.vn') =>
     tool.handler(tool.inputSchema.parse(args), { identity: { email }, connectorId: 'talenthub' });
@@ -88,8 +88,8 @@ describe('talenthub_open_page (trial)', () => {
     await expect(t.call()).rejects.toMatchObject({ code });
   });
 
-  it('never serves the page from the cache, so two users at once each get the page built for them', async () => {
-    const t = connector((_fn, params) => ok({ html: `<p>${(params[0] as { caller: string }).caller}</p>` }), { cacheMs: 60_000 });
+  it('never keeps a page, so two users at once each get the page built for them', async () => {
+    const t = connector((_fn, params) => ok({ html: `<p>${(params[0] as { caller: string }).caller}</p>` }));
     const [a, b] = await Promise.all([t.call({}, 'ta.one@sapp.edu.vn'), t.call({}, 'hm.one@sapp.edu.vn')]);
     await t.call({}, 'ta.one@sapp.edu.vn');
     const htmlOf = (r: { meta?: unknown }) => withoutShim((r.meta as Record<string, { html: string }>)['sapp/talenthub-page']!.html);
@@ -97,28 +97,18 @@ describe('talenthub_open_page (trial)', () => {
     expect(htmlOf(b)).toBe('<p>hm.one@sapp.edu.vn</p>');
     expect(t.calls).toHaveLength(3);
   });
-
-  it('leaves the cache of the other tools as it was', async () => {
-    const t = connector(() => ok({ items: [] }), { cacheMs: 60_000 });
-    const tool = t.c.tools.find((x) => x.name === 'talenthub_pending_approvals') as ToolDefinition;
-    const ctx = { identity: { email: 'ta.lead@sapp.edu.vn' }, connectorId: 'talenthub' };
-    await tool.handler({}, ctx);
-    await tool.handler({}, ctx);
-    expect(t.calls).toHaveLength(1);
-  });
 });
 
 describe('the page trial switch', () => {
   const names = (tools: readonly ToolDefinition[]) => tools.map((t) => t.name);
-  const four = ['talenthub_list_jobs', 'talenthub_job_overview', 'talenthub_overdue_jobs', 'talenthub_pending_approvals'];
 
-  it('serves neither the tool nor its card when off, and both when on', () => {
+  it('serves neither the tools nor their card when off, and both when on', () => {
     const off = connector(() => ok({}), { pageTrial: false }).c;
-    expect(names(off.tools)).toEqual(four);
-    expect(off.cards?.map((c) => c.uri)).toEqual(['ui://talenthub/jobs.html']);
+    expect(names(off.tools)).toEqual([]);
+    expect(off.cards?.map((c) => c.uri)).toEqual([]);
     const on = connector(() => ok({}), { pageTrial: true }).c;
-    expect(names(on.tools)).toEqual([...four, 'talenthub_open_page', 'talenthub_page_action']);
-    expect(on.cards?.map((c) => c.uri)).toEqual(['ui://talenthub/jobs.html', 'ui://talenthub/page.html']);
+    expect(names(on.tools)).toEqual(['talenthub_open_page', 'talenthub_page_action']);
+    expect(on.cards?.map((c) => c.uri)).toEqual(['ui://talenthub/page.html']);
   });
 
   it('is off unless TALENTHUB_PAGE_TRIAL is "true"', () => {
@@ -134,15 +124,15 @@ describe('the page trial switch', () => {
     expect(() => readTalentHubSettings({ ...base, TALENTHUB_PAGE_TRIAL: 'yes' })).toThrow('missing or invalid: TALENTHUB_PAGE_TRIAL');
 
     const c = configurableTalentHubConnector(() => ({ run: async () => ok({ html: PAGE }) }));
-    expect(names(c.tools)).toEqual(four);
+    expect(names(c.tools)).toEqual([]);
     c.configure!({ ...base, TALENTHUB_PAGE_TRIAL: 'true' });
     expect(names(c.tools)).toContain('talenthub_open_page');
     expect(c.cards?.map((x) => x.uri)).toContain('ui://talenthub/page.html');
     c.configure!(base);
-    expect(names(c.tools)).toEqual(four);
+    expect(names(c.tools)).toEqual([]);
     // A failed configure leaves the trial off, not on from the run before.
     c.configure!({ ...base, TALENTHUB_PAGE_TRIAL: 'true' });
     expect(() => c.configure!({ TALENTHUB_PAGE_TRIAL: 'true' })).toThrow('missing or invalid');
-    expect(names(c.tools)).toEqual(four);
+    expect(names(c.tools)).toEqual([]);
   });
 });

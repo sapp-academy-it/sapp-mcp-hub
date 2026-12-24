@@ -16,7 +16,7 @@ A connector exposes one department app to SAPP Copilot. The hub serves it at `/m
 - **Return only what the question needs.** Everything a tool returns reaches the model provider. Leave out personal data
   (phone numbers, emails, CV content) unless the department has agreed to share it.
 - **Tool names are lower case letters, digits and underscores, and start with the connector id**: `<id>_<verb>`, with hyphens in the id written as underscores
-  (`talenthub_list_jobs`), so names stay unique when a client loads several connectors.
+  (`talenthub_open_page`), so names stay unique when a client loads several connectors.
 
 ## Steps
 
