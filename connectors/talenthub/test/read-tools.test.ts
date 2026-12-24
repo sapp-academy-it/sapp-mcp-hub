@@ -1,4 +1,4 @@
-import type { ToolDefinition } from '@sapp-mcp-hub/core';
+import { HubError, type ToolDefinition } from '@sapp-mcp-hub/core';
 import type { AppsScriptClient } from '@sapp-mcp-hub/google';
 import { describe, expect, it } from 'vitest';
 import { createTalentHubConnector } from '../src/index';
@@ -138,12 +138,23 @@ describe('talenthub_jobs', () => {
     await expect(t.call('talenthub_jobs', {})).rejects.toMatchObject({ code: 'UPSTREAM_FAILED' });
   });
 
-  it('gives the hub\'s failure text, not TalentHub\'s ACTION_FAILED message meant for the page', async () => {
-    const t = build(() => ({ ok: false, error: { code: 'ACTION_FAILED', message: 'Lỗi nội bộ: sheet job hỏng' } }));
+  it('gives the hub\'s own text naming both causes, not TalentHub\'s ACTION_FAILED message meant for the page', async () => {
+    const t = build(() => ({ ok: false, error: { code: 'ACTION_FAILED', message: 'Bạn không có quyền xem màn Báo cáo (sheet job)' } }));
     await expect(t.call('talenthub_jobs', {})).rejects.toMatchObject({
       code: 'UPSTREAM_FAILED',
-      message: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.',
+      message: 'TalentHub không trả được dữ liệu này: có thể tài khoản của bạn chưa có quyền xem phần này, hoặc TalentHub đang lỗi.',
     });
+    await expect(t.call('talenthub_report', {})).rejects.toMatchObject({
+      message: 'TalentHub không trả được dữ liệu này: có thể tài khoản của bạn chưa có quyền xem phần này, hoặc TalentHub đang lỗi.',
+    });
+  });
+
+  it('keeps the plain failure text when TalentHub cannot be reached at all', async () => {
+    // The Apps Script client reports a network or token failure as UPSTREAM_FAILED (packages/google).
+    const t = build(() => {
+      throw new HubError('UPSTREAM_FAILED');
+    });
+    await expect(t.call('talenthub_jobs', {})).rejects.toMatchObject({ message: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.' });
   });
 
   it.each(['NO_PERMISSION', 'NOT_FOUND'])('passes TalentHub\'s %s on as the hub error of that code', async (code) => {
@@ -206,13 +217,13 @@ describe('talenthub_report', () => {
         onTime: 75, ontime: null, overdue: null, chuaHan: null, khongSla: null, quaHanTrong: null, ttf: 21, ttfTruoc: null, acc: null, phanHoi: null,
       },
       timeToFillByJob: { items: [{ jobId: 'J1', title: 'Chuyên viên', days: 18, closed: true, slaDays: 30 }], more: 0 },
-      bySource: [{ source: 'TopCV', daysToFill: 20, onboarded: 2, onboardedPct: 67, cv: 30, offers: 3, offerPct: 60, cvToOfferPct: 10 }],
-      byLevel: [{ level: 'Chuyên viên', daysToFill: 21, jobs: 5 }],
-      slaBySteps: [{ step: 'Lọc CV', onTimePct: 90, total: 10, late: 1 }],
-      overdueByDivision: [{ division: 'Kinh doanh', jobs: 2 }],
+      bySource: { items: [{ source: 'TopCV', daysToFill: 20, onboarded: 2, onboardedPct: 67, cv: 30, offers: 3, offerPct: 60, cvToOfferPct: 10 }], more: 0 },
+      byLevel: { items: [{ level: 'Chuyên viên', daysToFill: 21, jobs: 5 }], more: 0 },
+      slaBySteps: { items: [{ step: 'Lọc CV', onTimePct: 90, total: 10, late: 1 }], more: 0 },
+      overdueByDivision: { items: [{ division: 'Kinh doanh', jobs: 2 }], more: 0 },
       overdueByType: { fullTime: 2, partTime: 0 },
-      funnel: [{ stage: 'Ứng tuyển', count: 30 }, { stage: 'Onboard', count: 3 }],
-      hiresByTa: [{ ta: 'Trần Thị B', hires: 3 }, { ta: null, hires: 1 }],
+      funnel: { items: [{ stage: 'Ứng tuyển', count: 30 }, { stage: 'Onboard', count: 3 }], more: 0 },
+      hiresByTa: { items: [{ ta: 'Trần Thị B', hires: 3 }, { ta: null, hires: 1 }], more: 0 },
       note: 'Chưa trừ ngày On-hold.',
     });
     expect(result.text).not.toMatch(/@|Nguyễn Văn A|secret/);
@@ -220,8 +231,8 @@ describe('talenthub_report', () => {
 
   it('keeps nulls where a period has no data', async () => {
     const t = build(() => ok({ ky: { tu: '2026-12-01', den: '2026-12-24' }, the: { ttf: null, fill: null } }));
-    const data = (await t.call('talenthub_report', {})).data as { headline: Record<string, unknown>; funnel: unknown[] };
-    expect([data.headline.ttf, data.headline.fill, data.funnel]).toEqual([null, null, []]);
+    const data = (await t.call('talenthub_report', {})).data as { headline: Record<string, unknown>; funnel: unknown };
+    expect([data.headline.ttf, data.headline.fill, data.funnel]).toEqual([null, null, { items: [], more: 0 }]);
   });
 
   it.each([
@@ -232,9 +243,20 @@ describe('talenthub_report', () => {
     [{ period: 'tuy', from: '01/11/2026', to: '30/11/2026' }],
     [{ period: 'tuan' }],
     [{ fn: 'apiTimUv' }],
+    [{ period: 'thang', from: '2026-11-01', to: '2026-11-30' }],
+    [{ period: 'quy', from: '2026-11-01' }],
+    [{ period: 'tuy', from: '1900-01-01', to: '2026-11-30' }],
+    [{ period: 'tuy', from: '2026-11-01', to: '2999-12-31' }],
   ])('refuses %j before asking TalentHub', (args) => {
     const t = build(() => ok(REPORT));
     expect(t.tool('talenthub_report').inputSchema.safeParse(args).success).toBe(false);
+    expect(t.calls).toEqual([]);
+  });
+
+  it('gives at most 200 rows of a report list and says how many more there are', async () => {
+    const t = build(() => ok({ ...REPORT, tgNguon: Array.from({ length: 230 }, (_, i) => ({ nguon: `N${i}`, ngay: 1 })) }));
+    const data = (await t.call('talenthub_report', {})).data as { bySource: { items: unknown[]; more: number } };
+    expect([data.bySource.items.length, data.bySource.more]).toEqual([200, 30]);
   });
 
   it('treats an answer that is not an object as a failure of TalentHub', async () => {

@@ -48,7 +48,7 @@ Intent: kb/intent/2026-12-24-talenthub-read-tools.md
 2. A TA name field that holds an email (no name in `vai_tro`): dropped or shown without the email.
 3. Report period `tuy` with a missing, reversed or malformed date; dates far in the past or future.
 4. A huge job list (hundreds of rows): capped, with the count of the rest.
-5. TalentHub answering `ACTION_FAILED` with a message: the model gets the hub's generic failure text, not that message (To clarify 2).
+5. TalentHub answering `ACTION_FAILED` with a message: the model gets the hub's own text naming both causes, not that message (To clarify 2).
 6. `apiBaoCao` returning nulls where numbers are expected (no data in the period).
 7. Two people asking at once: each gets their own TalentHub call, nothing shared.
 8. Arguments with extra keys (`fn`, `token`, `caller`): refused.
@@ -59,7 +59,8 @@ Intent: kb/intent/2026-12-24-talenthub-read-tools.md
    (no `apiTimUv`, no per-candidate view). Recommendation: keep it; a candidate search for the model would put personal
    data of candidates into the chat history and the model provider's logs, which needs the owner's explicit yes.
 2. `ACTION_FAILED` text. The page shows TalentHub's own message to the person who pressed a button. For these tools the
-   recommendation is to show the hub's generic failure text to the model instead, since the message was written for a
-   person on the page, not for a model's answer.
+   model gets a hub text instead, since the message was written for a person on the page. Learned from the code:
+   `apiBaoCao` and `apiDanhSachJob` throw on a missing right too, so that text names both causes (no right to that
+   part, or TalentHub failing) rather than only "the system is failing".
 3. The overdue filter replaces `talenthub_overdue_jobs` from the job list's own due date and days left; it is computed
    by the hub from TalentHub's due date, in the Asia/Ho_Chi_Minh day. Recommendation: accept.

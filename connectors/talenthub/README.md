@@ -19,7 +19,9 @@ TalentHub applies its own permissions; the connector holds no business rule. The
 The two read tools run one api function the hub fixes; the model never names a function. Their answer is rebuilt
 from named fields only: no candidate data, no email of anyone (a TA shows by name, an entry that is an email is
 left out), at most 200 rows per list with the count of the rest. They wait up to 120 s, like a page action. An
-`ACTION_FAILED` reaches the model as the hub's failure text, not TalentHub's message. The page goes to the card only.
+`ACTION_FAILED` (TalentHub's api function threw: no right to that part, or a failure) reaches the model as the hub's
+own text naming both causes, never TalentHub's message. Each `talenthub_jobs` call makes TalentHub reload its job list
+(its shared job cache is cleared) and write one `XEM` line to its log, as the web app's refresh does. The page goes to the card only.
 
 ## The page card
 

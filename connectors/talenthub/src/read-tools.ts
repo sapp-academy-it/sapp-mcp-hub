@@ -84,12 +84,22 @@ function capped<T>(list: T[]): { items: T[]; more: number } {
   return { items: list.slice(0, MAX_ROWS), more: Math.max(0, list.length - MAX_ROWS) };
 }
 
+/**
+ * What the model gets when TalentHub's api function threw (ACTION_FAILED). Its own message was written for a person on
+ * the page and is not passed on; the function throws both when the asker lacks the right and when TalentHub fails.
+ */
+export const READ_FAILED_MESSAGE =
+  'TalentHub không trả được dữ liệu này: có thể tài khoản của bạn chưa có quyền xem phần này, hoặc TalentHub đang lỗi.';
+
 /** Runs one fixed api function. ACTION_FAILED's message was written for a person on the page: the model gets the hub's own text. */
 async function run(call: Call, fn: string, caller: string, params: unknown[]): Promise<unknown> {
   try {
     return (await call('mcp_action', caller, { fn, params })).result;
   } catch (err) {
-    if (err instanceof HubError && err.code === 'UPSTREAM_FAILED') throw new HubError('UPSTREAM_FAILED');
+    if (err instanceof HubError && err.code === 'UPSTREAM_FAILED') {
+      // talentHubCaller gives ACTION_FAILED's message as the error message; any other failure carries the default text.
+      throw new HubError('UPSTREAM_FAILED', err.message === new HubError('UPSTREAM_FAILED').message ? undefined : READ_FAILED_MESSAGE);
+    }
     throw err;
   }
 }
@@ -148,7 +158,11 @@ const HEADLINE = [
 ] as const;
 
 const PERIODS = ['thang', 'quy', 'nam', 'ytd', 'tuy'] as const;
-const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDay);
+/** A report date: a real day of the years 2000 to 2100. */
+const dateArg = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((d) => realDay(d) && d >= '2000-01-01' && d <= '2100-12-31');
 
 export function reportTool(call: () => Call): ToolDefinition {
   return defineTool({
@@ -160,13 +174,17 @@ export function reportTool(call: () => Call): ToolDefinition {
     inputSchema: z
       .object({
         period: z.enum(PERIODS).default('thang').describe('thang: tháng này; quy: quý này; nam: năm nay; ytd: lũy kế; tuy: từ ngày đến ngày.'),
-        from: dateArg.optional().describe('Ngày bắt đầu (yyyy-mm-dd), khi period là tuy.'),
-        to: dateArg.optional().describe('Ngày kết thúc (yyyy-mm-dd), khi period là tuy.'),
+        from: dateArg.optional().describe('Ngày bắt đầu (yyyy-mm-dd), chỉ khi period là tuy.'),
+        to: dateArg.optional().describe('Ngày kết thúc (yyyy-mm-dd), chỉ khi period là tuy.'),
       })
       .strict()
-      .refine((a) => a.period !== 'tuy' || (a.from !== undefined && a.to !== undefined && a.from <= a.to), {
-        message: 'period tuy needs from <= to',
-      }),
+      .refine(
+        (a) =>
+          a.period === 'tuy'
+            ? a.from !== undefined && a.to !== undefined && a.from <= a.to
+            : a.from === undefined && a.to === undefined,
+        { message: 'from and to go with period tuy only, from <= to' },
+      ),
     async handler(args, context) {
       const params = [args.period, args.from ?? '', args.to ?? '', {}];
       const r = await run(call(), REPORT_FN, context.identity.email, params);
@@ -179,19 +197,20 @@ export function reportTool(call: () => Call): ToolDefinition {
         period: { from: isoDate(ky.tu), to: isoDate(ky.den) },
         headline: Object.fromEntries(HEADLINE.map((k) => [k, num(the[k])])),
         timeToFillByJob: capped(rows(o.tgJob, (j) => ({ jobId: text(j.ma), title: text(j.ten), days: num(j.ngay), closed: j.chot === true, slaDays: num(j.sla) }))),
-        bySource: rows(o.tgNguon, (n) => ({
+        bySource: capped(rows(o.tgNguon, (n) => ({
           source: text(n.nguon), daysToFill: num(n.ngay), onboarded: num(n.onb), onboardedPct: num(n.onbPct),
           cv: num(n.cv), offers: num(n.offer), offerPct: num(n.offerPct), cvToOfferPct: num(n.cvOffer),
-        })).slice(0, MAX_ROWS),
-        byLevel: rows(o.tgCap, (c) => ({ level: text(c.cap), daysToFill: num(c.ngay), jobs: num(c.soJob) })).slice(0, MAX_ROWS),
-        slaBySteps: rows(o.sla, (s) => ({ step: text(s.buoc), onTimePct: num(s.pct), total: num(s.tong), late: num(s.qua) })).slice(0, MAX_ROWS),
-        overdueByDivision: rows(o.jobQuaHan, (q) => ({ division: text(q.pb), jobs: num(q.so) })).slice(0, MAX_ROWS),
+        }))),
+        byLevel: capped(rows(o.tgCap, (c) => ({ level: text(c.cap), daysToFill: num(c.ngay), jobs: num(c.soJob) }))),
+        slaBySteps: capped(rows(o.sla, (s) => ({ step: text(s.buoc), onTimePct: num(s.pct), total: num(s.tong), late: num(s.qua) }))),
+        overdueByDivision: capped(rows(o.jobQuaHan, (q) => ({ division: text(q.pb), jobs: num(q.so) }))),
         overdueByType: { fullTime: num(qh.ft), partTime: num(qh.pt) },
-        funnel: (Array.isArray(o.pheu) ? o.pheu : [])
-          .filter((p): p is unknown[] => Array.isArray(p))
-          .map((p) => ({ stage: text(p[0]), count: num(p[1]) }))
-          .slice(0, MAX_ROWS),
-        hiresByTa: rows(o.soTuyenTA, (t) => ({ ta: text(t.ten), hires: num(t.nv) })).slice(0, MAX_ROWS),
+        funnel: capped(
+          (Array.isArray(o.pheu) ? o.pheu : [])
+            .filter((p): p is unknown[] => Array.isArray(p))
+            .map((p) => ({ stage: text(p[0]), count: num(p[1]) })),
+        ),
+        hiresByTa: capped(rows(o.soTuyenTA, (t) => ({ ta: text(t.ten), hires: num(t.nv) }))),
         note: text(o.ghiChu === undefined ? null : String(o.ghiChu).slice(0, MAX_TEXT)),
       };
       return { text: JSON.stringify(data), data };
