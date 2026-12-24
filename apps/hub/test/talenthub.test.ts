@@ -24,6 +24,7 @@ async function startWithFakeTalentHub(options: { fail?: boolean; pageTrial?: boo
       async run(fn) {
         calls.push(fn);
         if (options.fail) throw new HubError('UPSTREAM_FAILED');
+        if (fn === 'mcp_action') return { ok: true, data: { result: [{ ma_job: 'J1', ten_vi_tri: 'Chuyên viên', ung_vien: 'Nguyễn Văn A' }] } };
         return { ok: true, data: { html: PAGE } };
       },
     },
@@ -49,11 +50,11 @@ async function startWithFakeTalentHub(options: { fail?: boolean; pageTrial?: boo
 }
 
 describe('talenthub through the hub', () => {
-  it('lists exactly the page tool and the page action tool, without asking TalentHub anything', async () => {
+  it('lists exactly the two read tools, the page tool and the page action tool, without asking TalentHub anything', async () => {
     const { client, calls } = await startWithFakeTalentHub();
     const { tools } = await client.listTools();
     await client.close();
-    expect(tools.map((t) => t.name)).toEqual(['talenthub_open_page', 'talenthub_page_action']);
+    expect(tools.map((t) => t.name)).toEqual(['talenthub_jobs', 'talenthub_report', 'talenthub_open_page', 'talenthub_page_action']);
     expect(calls).toEqual([]);
   });
 
@@ -94,6 +95,20 @@ describe('talenthub through the hub', () => {
     expect(jobs).toMatch(/not found/i);
     expect(screen).toMatch(/not found/i);
     expect(calls).toEqual([]);
+  });
+
+  it('answers talenthub_jobs as the signed-in person, read-only, and audits it without the result', async () => {
+    const { client, calls, audit } = await startWithFakeTalentHub();
+    const { tools } = await client.listTools();
+    const result = await client.callTool({ name: 'talenthub_jobs', arguments: {} });
+    await client.close();
+    expect(tools.find((t) => t.name === 'talenthub_jobs')?.annotations?.readOnlyHint).toBe(true);
+    expect(tools.find((t) => t.name === 'talenthub_report')?.annotations?.readOnlyHint).toBe(true);
+    expect(result.isError).toBeFalsy();
+    expect(JSON.stringify(result)).not.toMatch(/Nguyễn Văn A/);
+    expect(calls).toEqual(['mcp_action']);
+    expect(audit).toEqual([expect.objectContaining({ user: 'hm.one@sapp.edu.vn', tool: 'talenthub_jobs', outcome: 'ok' })]);
+    expect(JSON.stringify(audit)).not.toMatch(/J1|Chuyên viên/);
   });
 
   it('opens the page as the signed-in person', async () => {

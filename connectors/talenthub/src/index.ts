@@ -22,11 +22,13 @@ import {
 import { ACTION_TIMEOUT_MS } from '../cards/page/protocol';
 import { PAGE_ACTION_TOOL, pageActionTool, withActionShim } from './page-action';
 import { pageTokens, type PageTokens } from './page-token';
+import { JOBS_TOOL, jobsTool, REPORT_TOOL, reportTool } from './read-tools';
 import { PAGE_META_KEY, type PageMeta } from '../cards/page/meta';
 import { html as pageCardHtml } from './cards/page.generated';
 
 export { CONTRACT_VERSION } from './contract';
 export { PAGE_ACTION_TOOL } from './page-action';
+export { JOBS_TOOL, REPORT_TOOL } from './read-tools';
 
 export { ACTION_TIMEOUT_MS };
 
@@ -87,8 +89,11 @@ interface State {
   webUrl: string;
 }
 
-function buildTools(state: () => State): ToolDefinition[] {
+function buildTools(state: () => State, now: () => number = Date.now): ToolDefinition[] {
   return [
+    // The assistant's read tools run on the action client: the report may take long, and both go through mcp_action.
+    jobsTool(() => state().actionCall, now),
+    reportTool(() => state().actionCall),
     defineTool({
       name: PAGE_TOOL,
       title: 'Mở trang TalentHub',
@@ -116,11 +121,14 @@ function buildTools(state: () => State): ToolDefinition[] {
   ];
 }
 
-/** The tools and cards to serve: the trial page tool and its card only when the trial is on. */
+/** Every tool needs TalentHub's THU mode (mcp_renderPage, mcp_action): all are served only with the trial on. */
+const TRIAL_TOOLS = new Set([JOBS_TOOL, REPORT_TOOL, PAGE_TOOL, PAGE_ACTION_TOOL]);
+
+/** The tools and cards to serve: the tools and the page card only when the trial is on. */
 function served(all: Connector, pageTrial: boolean): Pick<Connector, 'tools' | 'cards'> {
   if (pageTrial) return { tools: all.tools, cards: all.cards };
   return {
-    tools: all.tools.filter((tool) => tool.name !== PAGE_TOOL && tool.name !== PAGE_ACTION_TOOL),
+    tools: all.tools.filter((tool) => !TRIAL_TOOLS.has(tool.name)),
     cards: all.cards?.filter((card) => card.uri !== PAGE_CARD_URI),
   };
 }
@@ -128,7 +136,7 @@ function served(all: Connector, pageTrial: boolean): Pick<Connector, 'tools' | '
 const META = {
   id: 'talenthub',
   title: 'TalentHub',
-  description: 'Tuyển dụng của SAPP trên TalentHub: mở trang TalentHub theo quyền người hỏi, bấm thao tác ngay trên trang.',
+  description: 'Tuyển dụng của SAPP trên TalentHub: tin tuyển dụng và báo cáo theo quyền người hỏi, mở trang TalentHub và bấm thao tác ngay trên trang.',
 };
 
 /** A TalentHub connector with its dependencies given, for tests and other wiring. */
@@ -140,7 +148,7 @@ export function createTalentHubConnector(deps: TalentHubDependencies): Connector
     tokens: pageTokens(deps.now),
     webUrl: deps.webUrl,
   };
-  const all = defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state) });
+  const all = defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state, deps.now) });
   return { ...all, ...served(all, deps.pageTrial === true) };
 }
 

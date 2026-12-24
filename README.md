@@ -13,7 +13,7 @@ identity, the MCP protocol, audit logging and load limits. Business rules and pe
 | `packages/core` | Shared by every connector: identity, error codes, audit log, limits, the connector contract |
 | `packages/google` | Client of the Google Apps Script API: OAuth token refresh, `scripts.run`, time limit |
 | `connectors/example` | A working connector with one tool, `example_ping`; the template for new connectors |
-| `connectors/talenthub` | The TalentHub page in the chat, with its buttons ([README](connectors/talenthub/README.md)) |
+| `connectors/talenthub` | TalentHub job list and report for the assistant, and the TalentHub page with its buttons ([README](connectors/talenthub/README.md)) |
 | `connectors/registry` | The list of connectors the hub can serve |
 | `deploy` | Dockerfile, compose file, `.env.example`, an example LibreChat entry |
 | `docs` | [Adding a connector](docs/adding-a-connector.md) |
