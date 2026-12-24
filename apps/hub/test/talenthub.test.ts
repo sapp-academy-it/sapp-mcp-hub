@@ -88,7 +88,7 @@ describe('talenthub through the hub', () => {
     const { resources } = await client.listResources();
     const readOld = async (uri: string) => client.readResource({ uri }).then(() => 'served', (err: Error) => err.message);
     const jobs = await readOld('ui://talenthub/jobs.html');
-    const screen = await readOld('ui://talenthub/apps/overview.html');
+    const screen = await readOld('ui://talenthub/screen-overview.html');
     await client.close();
     expect(resources.map((r) => r.uri)).toEqual(['ui://talenthub/page.html']);
     expect(jobs).toMatch(/not found/i);

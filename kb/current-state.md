@@ -17,7 +17,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - Those two functions: `connectors/talenthub/CONTRACT.md`.
 - The hub ships as one bundled file in a container (`deploy/`); CI checks, builds and smoke-tests the container.
 - On a VM, `deploy/vm.sh` deploys a git version, checks `/healthz`, rolls back and shows status and logs (`kb/specs/2026-12-18-vm-deploy-script.md`).
-- Specs: `kb/specs/` (hub scaffold, VM deploy script, page card, page actions, page only); plan: `kb/plans/2026-12-17-mcp-hub-khung-va-talenthub.md`.
+- Specs: `kb/specs/`, one per change; the TalentHub read and jobs card specs describe tools removed by the page-only spec; plan: `kb/plans/2026-12-17-mcp-hub-khung-va-talenthub.md`.
 
 ## Missing / switched off
 

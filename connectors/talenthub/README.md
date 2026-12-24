@@ -7,7 +7,8 @@ The TalentHub page in the chat, for the signed-in user, with its buttons. Served
 | `talenthub_open_page` | `mcp_renderPage` | Shows the TalentHub web app page built for the user in a card |
 | `talenthub_page_action` (pages only) | `mcp_action` | Runs one api function of that page as the user, for a button of the page |
 
-Both are served only when `TALENTHUB_PAGE_TRIAL=true`; otherwise the connector serves no tool. They call TalentHub's
+Both are served only when `TALENTHUB_PAGE_TRIAL=true`; otherwise the connector serves no tool, a client's `tools/list`
+on it fails ("Method not found"), and it is best left out of `HUB_CONNECTORS`. They call TalentHub's
 Apps Script functions through the Apps Script API, as one system account, passing the signed-in user's email.
 TalentHub applies its own permissions; the connector holds no business rule. The functions are described in
 [CONTRACT.md](CONTRACT.md). No tool gives the model TalentHub data: the page goes to the card only.
