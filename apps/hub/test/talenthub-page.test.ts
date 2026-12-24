@@ -29,7 +29,7 @@ async function start(pageTrial: boolean, answer: (fn: string) => unknown = () =>
       },
     },
     webUrl: WEB,
-    cacheMs: 0,
+    
     pageTrial,
   });
   const app = createHubApp({
@@ -62,26 +62,26 @@ describe('talenthub page trial through the hub', () => {
     const tool = tools.find((t) => t.name === 'talenthub_open_page');
     expect(tool?.annotations?.readOnlyHint).toBe(true);
     expect(tool?._meta).toEqual({ ui: { resourceUri: 'ui://talenthub/page.html' }, 'ui/resourceUri': 'ui://talenthub/page.html' });
-    expect(resources.map((r) => r.uri)).toEqual(['ui://talenthub/jobs.html', 'ui://talenthub/page.html']);
+    expect(resources.map((r) => r.uri)).toEqual(['ui://talenthub/page.html']);
     const card = read.contents[0] as { mimeType: string; text: string };
     expect(card.mimeType).toBe('text/html;profile=mcp-app');
     expect(card.text).toContain('<main id="card"');
     expect(card.text).not.toMatch(/<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:/i);
-    // Listing asks TalentHub for the caller's mini apps; it never fetches the page.
-    expect(calls.filter((c) => c.fn === 'mcp_renderPage')).toEqual([]);
+    // Listing and reading the card ask TalentHub nothing.
+    expect(calls).toEqual([]);
   });
 
-  it('lists neither the tool nor its card when the trial is off', async () => {
-    const { client } = await start(false);
-    const { tools } = await client.listTools();
-    const { resources } = await client.listResources();
-    const unknown = await client
-      .callTool({ name: 'talenthub_open_page', arguments: {} })
-      .then((r) => JSON.stringify(r), (e: unknown) => String(e));
+  it('offers neither tools nor cards when the trial is off, and a call to the page tool is refused', async () => {
+    const { client, calls } = await start(false);
+    const fails = (p: Promise<unknown>) => p.then(() => 'served', (e: Error) => e.message);
+    const listed = await fails(client.listTools());
+    const cards = await fails(client.listResources());
+    const called = await fails(client.callTool({ name: 'talenthub_open_page', arguments: {} }));
     await client.close();
-    expect(tools.map((t) => t.name)).not.toContain('talenthub_open_page');
-    expect(resources.map((r) => r.uri)).toEqual(['ui://talenthub/jobs.html']);
-    expect(unknown).toBe('{"content":[{"type":"text","text":"MCP error -32602: Tool talenthub_open_page not found"}],"isError":true}');
+    expect(listed).toMatch(/Method not found/);
+    expect(cards).toMatch(/Method not found/);
+    expect(called).toMatch(/Method not found/);
+    expect(calls).toEqual([]);
   });
 
   it('asks TalentHub for the signed-in user, gives the model one line, and the page only in _meta', async () => {
@@ -120,9 +120,9 @@ describe('talenthub page trial through the hub', () => {
     expect(tool?._meta).toEqual({ ui: { visibility: ['app'] } });
     expect(tool?.annotations?.readOnlyHint).toBeUndefined();
     const off = await start(false);
-    const names = (await off.client.listTools()).tools.map((t) => t.name);
+    const listed = await off.client.listTools().then((r) => r.tools.map((t) => t.name).join(','), (e: Error) => e.message);
     await off.client.close();
-    expect(names).not.toContain('talenthub_page_action');
+    expect(listed).toMatch(/Method not found/);
   });
 
   /** The token talenthub_open_page gives the card, read from _meta as the card does. */

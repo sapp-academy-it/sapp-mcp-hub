@@ -2,7 +2,6 @@ import {
   defineConnector,
   defineTool,
   HubError,
-  ttlCache,
   type CardDefinition,
   type Connector,
   type Environment,
@@ -15,23 +14,18 @@ import {
   CONTRACT_VERSION,
   envelopeSchema,
   functions,
-  JOB_ID_PATTERN,
-  UNCACHED_FUNCTIONS,
   type ContractRequest,
+  type FunctionArgs,
   type FunctionData,
-  type Job,
+  type FunctionName,
 } from './contract';
-import { miniApps, type Call } from './apps';
 import { ACTION_TIMEOUT_MS } from '../cards/page/protocol';
 import { PAGE_ACTION_TOOL, pageActionTool, withActionShim } from './page-action';
 import { pageTokens, type PageTokens } from './page-token';
-import { CARD_META_KEY, type CardMeta } from '../cards/jobs/meta';
 import { PAGE_META_KEY, type PageMeta } from '../cards/page/meta';
-import { html as jobsCardHtml } from './cards/jobs.generated';
 import { html as pageCardHtml } from './cards/page.generated';
 
 export { CONTRACT_VERSION } from './contract';
-export { APP_DATA_TOOL, screenToolName, screenUri } from './apps';
 export { PAGE_ACTION_TOOL } from './page-action';
 
 export { ACTION_TIMEOUT_MS };
@@ -42,27 +36,17 @@ export interface TalentHubDependencies {
   actionClient?: AppsScriptClient;
   /** Address of the TalentHub web app, given to the user as the place to act. */
   webUrl: string;
-  /** How long one user's identical read is served from memory; 0 turns the cache off. */
-  cacheMs: number;
-  /** How long a caller's mini app list and a mini app's page are kept; 5 minutes when left out. */
-  appsCacheMs?: number;
   /** Serves the trial page tool, which shows the TalentHub page with its candidate data in a card. Off by default. */
   pageTrial?: boolean;
   now?: () => number;
 }
 
-const DEFAULT_APPS_CACHE_MS = 5 * 60 * 1000;
+/** Calls one TalentHub function as `caller`. */
+export type Call = <F extends FunctionName>(fn: F, caller: string, args: FunctionArgs<F>) => Promise<FunctionData<F>>;
 
-/** Calls one TalentHub function and checks its answer against the contract. */
-export function talentHubCaller(deps: TalentHubDependencies): Call {
-  const cache = ttlCache<unknown>(deps.cacheMs, deps.now);
+/** Calls one TalentHub function and checks its answer against the contract. Nothing is kept: every call asks TalentHub. */
+export function talentHubCaller(deps: Pick<TalentHubDependencies, 'client'>): Call {
   return async (fn, caller, args) => {
-    const key = JSON.stringify([caller, fn, args]);
-    const cached = deps.cacheMs > 0 && !UNCACHED_FUNCTIONS.has(fn);
-    if (cached) {
-      const hit = cache.get(key);
-      if (hit !== undefined) return hit as FunctionData<typeof fn>;
-    }
     // The contract's own limits are checked here too, so a tool whose schema drifts from it cannot send what TalentHub refuses.
     if (!functions[fn].args.safeParse(args).success) throw new HubError('INVALID_INPUT');
     const request: ContractRequest<typeof args> = { version: CONTRACT_VERSION, caller, args };
@@ -75,22 +59,9 @@ export function talentHubCaller(deps: TalentHubDependencies): Call {
       if (error.code === 'ACTION_FAILED') throw new HubError('UPSTREAM_FAILED', error.message);
       throw new HubError(error.code);
     }
-    if (cached) cache.set(key, answer.data.data);
     return answer.data.data as FunctionData<typeof fn>;
   };
 }
-
-
-function withLink(job: Job, webUrl: string) {
-  return { ...job, link: webUrl };
-}
-
-function answer(data: Record<string, unknown>, card?: CardMeta) {
-  return { text: JSON.stringify(data), data, ...(card ? { meta: { [CARD_META_KEY]: card } } : {}) };
-}
-
-/** The card shown with the job-list tools in a client that supports MCP Apps. */
-export const JOBS_CARD_URI = 'ui://talenthub/jobs.html';
 
 /** The trial card that shows the TalentHub page itself. */
 export const PAGE_CARD_URI = 'ui://talenthub/page.html';
@@ -99,12 +70,6 @@ export const PAGE_CARD_URI = 'ui://talenthub/page.html';
 export const PAGE_TOOL = 'talenthub_open_page';
 
 const CARDS: CardDefinition[] = [
-  {
-    uri: JOBS_CARD_URI,
-    title: 'Tin tuyển dụng TalentHub',
-    description: 'Thẻ danh sách tin tuyển dụng, có nút mở TalentHub.',
-    html: jobsCardHtml,
-  },
   {
     uri: PAGE_CARD_URI,
     title: 'Trang TalentHub (bản thử)',
@@ -124,69 +89,6 @@ interface State {
 
 function buildTools(state: () => State): ToolDefinition[] {
   return [
-    defineTool({
-      name: 'talenthub_list_jobs',
-      title: 'Danh sách tin tuyển dụng',
-      card: JOBS_CARD_URI,
-      description:
-        'Liệt kê các tin tuyển dụng trên TalentHub mà người hỏi được xem: mã tin, vị trí, khối, cấp bậc, số lượng, trạng thái, ngày mở, hạn tuyển, số ngày còn lại. Lọc theo trạng thái hoặc khối nếu người hỏi nêu.',
-      readOnly: true,
-      inputSchema: z
-        .object({
-          status: z.string().trim().min(1).max(40).optional().describe('Trạng thái tin, đúng như TalentHub ghi.'),
-          division: z.string().trim().min(1).max(80).optional().describe('Khối của tin.'),
-        })
-        .strict(),
-      async handler(args, context) {
-        const { call, webUrl } = state();
-        const data = await call('mcp_listJobs', context.identity.email, args);
-        return answer({ jobs: data.jobs.map((job) => withLink(job, webUrl)) }, { mode: { kind: 'jobs' }, link: webUrl });
-      },
-    }),
-    defineTool({
-      name: 'talenthub_job_overview',
-      title: 'Tổng quan một tin tuyển dụng',
-      description:
-        'Tổng quan một tin tuyển dụng: thông tin tin và số đơn ứng tuyển ở từng bước của quy trình. Không có danh sách ứng viên.',
-      readOnly: true,
-      inputSchema: z.object({ jobId: z.string().regex(JOB_ID_PATTERN).describe('Mã tin, ví dụ JOB-THU-BCS-01.') }).strict(),
-      async handler(args, context) {
-        const { call, webUrl } = state();
-        const data = await call('mcp_jobOverview', context.identity.email, args);
-        return answer({ job: withLink(data.job, webUrl), stages: data.stages });
-      },
-    }),
-    defineTool({
-      name: 'talenthub_overdue_jobs',
-      title: 'Tin quá hạn hoặc sắp quá hạn',
-      card: JOBS_CARD_URI,
-      description:
-        'Các tin đang mở đã quá hạn tuyển hoặc sẽ đến hạn trong số ngày nêu (mặc định 7 ngày), trong phạm vi người hỏi được xem.',
-      readOnly: true,
-      inputSchema: z
-        .object({ withinDays: z.number().int().min(0).max(60).default(7).describe('Số ngày tính từ hôm nay.') })
-        .strict(),
-      async handler(args, context) {
-        const { call, webUrl } = state();
-        const data = await call('mcp_overdueJobs', context.identity.email, args);
-        return answer(
-          { jobs: data.jobs.map((job) => withLink(job, webUrl)) },
-          { mode: { kind: 'overdue', withinDays: args.withinDays }, link: webUrl },
-        );
-      },
-    }),
-    defineTool({
-      name: 'talenthub_pending_approvals',
-      title: 'Việc đang chờ tôi duyệt',
-      description: 'Các mục trong Trung tâm duyệt của TalentHub đang chờ chính người hỏi duyệt.',
-      readOnly: true,
-      inputSchema: z.object({}).strict(),
-      async handler(_args, context) {
-        const { call, webUrl } = state();
-        const data = await call('mcp_pendingApprovals', context.identity.email, {});
-        return answer({ items: data.items, link: webUrl });
-      },
-    }),
     defineTool({
       name: PAGE_TOOL,
       title: 'Mở trang TalentHub',
@@ -226,7 +128,7 @@ function served(all: Connector, pageTrial: boolean): Pick<Connector, 'tools' | '
 const META = {
   id: 'talenthub',
   title: 'TalentHub',
-  description: 'Tuyển dụng của SAPP trên TalentHub: tin tuyển dụng, tiến độ theo bước, việc chờ duyệt.',
+  description: 'Tuyển dụng của SAPP trên TalentHub: mở trang TalentHub theo quyền người hỏi, bấm thao tác ngay trên trang.',
 };
 
 /** A TalentHub connector with its dependencies given, for tests and other wiring. */
@@ -234,12 +136,11 @@ export function createTalentHubConnector(deps: TalentHubDependencies): Connector
   const call = talentHubCaller(deps);
   const state: State = {
     call,
-    actionCall: deps.actionClient ? talentHubCaller({ ...deps, client: deps.actionClient }) : call,
+    actionCall: deps.actionClient ? talentHubCaller({ client: deps.actionClient }) : call,
     tokens: pageTokens(deps.now),
     webUrl: deps.webUrl,
   };
-  const extras = miniApps({ call: state.call, cacheMs: deps.appsCacheMs ?? DEFAULT_APPS_CACHE_MS, now: deps.now });
-  const all = defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state), extras });
+  const all = defineConnector({ ...META, cards: CARDS, tools: buildTools(() => state) });
   return { ...all, ...served(all, deps.pageTrial === true) };
 }
 
@@ -255,8 +156,6 @@ const settingsSchema = z.object({
   GOOGLE_OAUTH_REFRESH_TOKEN: z.string().trim().min(1),
   TALENTHUB_DEV_MODE: optional(z.enum(['true', 'false']).default('false')),
   TALENTHUB_TIMEOUT_MS: optional(z.coerce.number().int().min(1000).max(120_000).default(30_000)),
-  TALENTHUB_CACHE_SECONDS: optional(z.coerce.number().int().min(0).max(600).default(30)),
-  TALENTHUB_APPS_CACHE_SECONDS: optional(z.coerce.number().int().min(10).max(3600).default(300)),
   TALENTHUB_PAGE_TRIAL: optional(z.enum(['true', 'false']).default('false')),
 });
 
@@ -279,7 +178,7 @@ export function readTalentHubSettings(env: Environment): TalentHubSettings {
 export function configurableTalentHubConnector(
   makeClient: (options: AppsScriptClientOptions) => AppsScriptClient = appsScriptClient,
 ): Connector {
-  let configured: { call: Call; actionCall: Call; tokens: PageTokens; webUrl: string; extras: NonNullable<Connector['extras']> } | undefined;
+  let configured: State | undefined;
   let pageTrial = false;
   const all = defineConnector({
     ...META,
@@ -288,16 +187,11 @@ export function configurableTalentHubConnector(
       if (!configured) throw new HubError('UPSTREAM_FAILED');
       return configured;
     }),
-    async extras(request) {
-      // Not configured: no mini apps, and the fixed tools say TalentHub is unavailable.
-      return configured ? configured.extras(request) : { tools: [], cards: [] };
-    },
   });
   return {
     id: all.id,
     title: all.title,
     description: all.description,
-    extras: all.extras,
     // Read on every request, after configure: the trial tool and its card appear only when the setting turns them on.
     get tools() {
       return served(all, pageTrial).tools;
@@ -318,17 +212,16 @@ export function configurableTalentHubConnector(
         timeoutMs: settings.TALENTHUB_TIMEOUT_MS,
       };
       const client = makeClient(clientOptions);
-      const call = talentHubCaller({ client, webUrl: settings.TALENTHUB_WEB_URL, cacheMs: settings.TALENTHUB_CACHE_SECONDS * 1000 });
+      const call = talentHubCaller({ client });
       // Page actions get their own client: the longest wait, so an action still running in TalentHub is not abandoned.
       const actionClient = makeClient({ ...clientOptions, timeoutMs: ACTION_TIMEOUT_MS });
-      const actionCall = talentHubCaller({ client: actionClient, webUrl: settings.TALENTHUB_WEB_URL, cacheMs: 0 });
+      const actionCall = talentHubCaller({ client: actionClient });
       configured = {
         call,
         actionCall,
         // A new key at every configure: tokens of an earlier configuration stop working.
         tokens: pageTokens(),
         webUrl: settings.TALENTHUB_WEB_URL,
-        extras: miniApps({ call, cacheMs: settings.TALENTHUB_APPS_CACHE_SECONDS * 1000 }),
       };
       pageTrial = settings.TALENTHUB_PAGE_TRIAL === 'true';
     },

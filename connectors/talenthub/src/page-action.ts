@@ -4,7 +4,7 @@ import { defineTool, HubError, type ToolDefinition } from '@sapp-mcp-hub/core';
 import { z } from 'zod';
 import { ACTION_FN_PATTERN, ACTION_META_KEY, MAX_ACTION_PARAMS_BYTES, PAGE_ACTION_TOOL, paramsBytes } from '../cards/page/protocol';
 import { html as shimScript } from './cards/page-shim.generated';
-import { insertAtHead, type Call } from './apps';
+import type { Call } from './index';
 import type { PageTokens } from './page-token';
 
 export { PAGE_ACTION_TOOL };
@@ -40,4 +40,22 @@ export function pageActionTool(call: Call, tokens: () => PageTokens): ToolDefini
       return { text: 'Đã chạy thao tác.', meta: { [ACTION_META_KEY]: { result: data.result ?? null } } };
     },
   });
+}
+
+/**
+ * The page with `snippet` at the start of <head>, so it runs before the page's own scripts. A `<meta charset>` that
+ * opens the head stays first, so a browser still finds it in the page's first bytes. With no <head>, the snippet goes
+ * after the doctype, or at the very start.
+ */
+export function insertAtHead(html: string, snippet: string): string {
+  const head = /<head(\s[^>]*)?>/i.exec(html);
+  if (head) {
+    let at = head.index + head[0].length;
+    const charset = /^\s*<meta\s[^>]*charset[^>]*>/i.exec(html.slice(at));
+    if (charset) at += charset[0].length;
+    return html.slice(0, at) + snippet + html.slice(at);
+  }
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  if (doctype) return doctype[0] + snippet + html.slice(doctype[0].length);
+  return snippet + html;
 }

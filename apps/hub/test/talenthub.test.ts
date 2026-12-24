@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createHubApp } from '../src/app';
 
 const KEY = 'test-shared-key-0123456789';
+const PAGE = '<!doctype html><html><head><title>t</title></head><body>trang</body></html>';
 
 let server: Server | undefined;
 afterEach(() => {
@@ -15,19 +16,19 @@ afterEach(() => {
   server = undefined;
 });
 
-async function startWithFakeTalentHub(fail = false, data: unknown = { jobs: [] }) {
+async function startWithFakeTalentHub(options: { fail?: boolean; pageTrial?: boolean } = {}) {
   const audit: AuditEntry[] = [];
-  const calls: unknown[][] = [];
+  const calls: string[] = [];
   const connector = createTalentHubConnector({
     client: {
-      async run(_fn, params) {
-        calls.push(params);
-        if (fail) throw new HubError('UPSTREAM_FAILED');
-        return { ok: true, data };
+      async run(fn) {
+        calls.push(fn);
+        if (options.fail) throw new HubError('UPSTREAM_FAILED');
+        return { ok: true, data: { html: PAGE } };
       },
     },
     webUrl: 'https://talenthub.example/exec',
-    cacheMs: 0,
+    pageTrial: options.pageTrial ?? true,
   });
   const app = createHubApp({
     connectors: [connector],
@@ -48,111 +49,68 @@ async function startWithFakeTalentHub(fail = false, data: unknown = { jobs: [] }
 }
 
 describe('talenthub through the hub', () => {
-  it('lists the four read tools, all marked read-only', async () => {
-    const { client } = await startWithFakeTalentHub();
+  it('lists exactly the page tool and the page action tool, without asking TalentHub anything', async () => {
+    const { client, calls } = await startWithFakeTalentHub();
     const { tools } = await client.listTools();
     await client.close();
-    expect(tools.map((t) => [t.name, t.annotations?.readOnlyHint])).toEqual([
-      ['talenthub_list_jobs', true],
-      ['talenthub_job_overview', true],
-      ['talenthub_overdue_jobs', true],
-      ['talenthub_pending_approvals', true],
-    ]);
+    expect(tools.map((t) => t.name)).toEqual(['talenthub_open_page', 'talenthub_page_action']);
+    expect(calls).toEqual([]);
   });
 
-  it('sends the signed-in email to TalentHub, not one a tool argument names', async () => {
+  it('offers no tools at all with the page trial off', async () => {
+    const { client, calls } = await startWithFakeTalentHub({ pageTrial: false });
+    const listed = await client.listTools().then(() => 'listed', (err: Error) => err.message);
+    await client.close();
+    expect(client.getServerCapabilities()?.tools).toBeUndefined();
+    expect(listed).toMatch(/Method not found/);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['talenthub_list_jobs', {}],
+    ['talenthub_job_overview', { jobId: 'JOB-THU-BCS-01' }],
+    ['talenthub_overdue_jobs', { withinDays: 7 }],
+    ['talenthub_pending_approvals', {}],
+    ['talenthub_mini_app_data', { appId: 'overview', action: 'load', params: {} }],
+    ['talenthub_screen_overview', {}],
+  ])('refuses the removed tool %s as unknown, asks TalentHub nothing and audits it as refused', async (name, args) => {
     const { client, calls, audit } = await startWithFakeTalentHub();
-    const refused = await client
-      .callTool({ name: 'talenthub_list_jobs', arguments: { email: 'ta.lead@sapp.edu.vn' } })
-      .catch(() => ({ isError: true }));
-    const allowed = await client.callTool({ name: 'talenthub_list_jobs', arguments: {} });
+    const result = await client.callTool({ name, arguments: args }).catch((err: Error) => ({ isError: true, error: err.message }));
     await client.close();
-    expect(refused.isError).toBe(true);
-    expect(allowed.isError).toBeFalsy();
-    expect(calls).toEqual([[{ version: 1, caller: 'hm.one@sapp.edu.vn', args: {} }]]);
-    expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['talenthub_list_jobs:REFUSED', 'talenthub_list_jobs:ok']);
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
+    // An unknown tool name is never repeated into the audit log.
+    expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['<unknown>:REFUSED']);
   });
 
-  it('announces the job card on the two job-list tools only, under both MCP Apps meta keys', async () => {
-    const { client } = await startWithFakeTalentHub();
-    const { tools } = await client.listTools();
-    await client.close();
-    expect(tools.map((t) => [t.name, t._meta ?? null])).toEqual([
-      ['talenthub_list_jobs', { ui: { resourceUri: 'ui://talenthub/jobs.html' }, 'ui/resourceUri': 'ui://talenthub/jobs.html' }],
-      ['talenthub_job_overview', null],
-      ['talenthub_overdue_jobs', { ui: { resourceUri: 'ui://talenthub/jobs.html' }, 'ui/resourceUri': 'ui://talenthub/jobs.html' }],
-      ['talenthub_pending_approvals', null],
-    ]);
-  });
-
-  it('serves the job card as one MCP App page that loads nothing from the network', async () => {
+  it('lists only the page card as a resource, and finds no old job card or mini-app page', async () => {
     const { client, calls } = await startWithFakeTalentHub();
     const { resources } = await client.listResources();
-    const read = await client.readResource({ uri: 'ui://talenthub/jobs.html' });
+    const readOld = async (uri: string) => client.readResource({ uri }).then(() => 'served', (err: Error) => err.message);
+    const jobs = await readOld('ui://talenthub/jobs.html');
+    const screen = await readOld('ui://talenthub/screen-overview.html');
     await client.close();
-    expect(resources.map((r) => [r.uri, r.mimeType])).toEqual([['ui://talenthub/jobs.html', 'text/html;profile=mcp-app']]);
-    expect(read.contents).toHaveLength(1);
-    const page = read.contents[0] as { uri: string; mimeType: string; text: string };
-    expect([page.uri, page.mimeType]).toEqual(['ui://talenthub/jobs.html', 'text/html;profile=mcp-app']);
-    expect(page.text.startsWith('<!doctype html>')).toBe(true);
-    expect(page.text).toContain('<main id="card"');
-    expect(page.text.match(/<script>/g)).toHaveLength(1);
-    // Nothing fetched from elsewhere: no external script, stylesheet, font or import.
-    expect(page.text).not.toMatch(/<script[^>]+src=|<link\b|@import|url\(\s*['"]?https?:/i);
-    // Only listing asks TalentHub, for the caller's mini apps; reading the job card does not.
-    expect(calls).toEqual([[{ version: 1, caller: 'hm.one@sapp.edu.vn', args: {} }]]);
+    expect(resources.map((r) => r.uri)).toEqual(['ui://talenthub/page.html']);
+    expect(jobs).toMatch(/not found/i);
+    expect(screen).toMatch(/not found/i);
+    expect(calls).toEqual([]);
   });
 
-  it('keeps the text answer of a job-list tool as before, and gives the card its mode and link in _meta', async () => {
-    const job = {
-      jobId: 'JOB-THU-BCS-01',
-      title: 'Chuyên viên tuyển dụng',
-      division: 'Khối Vận hành',
-      level: 'Senior',
-      headcount: 2,
-      status: 'Đang tuyển',
-      openedOn: '2026-12-01',
-      dueOn: '2026-12-20',
-      daysLeft: 2,
-    };
-    const { client } = await startWithFakeTalentHub(false, { jobs: [job] });
-    const result = await client.callTool({ name: 'talenthub_list_jobs', arguments: {} });
+  it('opens the page as the signed-in person', async () => {
+    const { client, calls, audit } = await startWithFakeTalentHub();
+    const result = await client.callTool({ name: 'talenthub_open_page', arguments: {} });
     await client.close();
-    expect(result.content).toEqual([
-      {
-        type: 'text',
-        text: '{"jobs":[{"jobId":"JOB-THU-BCS-01","title":"Chuyên viên tuyển dụng","division":"Khối Vận hành","level":"Senior","headcount":2,"status":"Đang tuyển","openedOn":"2026-12-01","dueOn":"2026-12-20","daysLeft":2,"link":"https://talenthub.example/exec"}]}',
-      },
-    ]);
-    expect(result.structuredContent).toEqual({ jobs: [{ ...job, link: 'https://talenthub.example/exec' }] });
-    expect(result._meta).toEqual({ 'sapp/talenthub-card': { mode: { kind: 'jobs' }, link: 'https://talenthub.example/exec' } });
-  });
-
-  it('tells the card the overdue window, 7 days when the model gives none, without changing the text', async () => {
-    const { client } = await startWithFakeTalentHub();
-    const result = await client.callTool({ name: 'talenthub_overdue_jobs', arguments: {} });
-    await client.close();
-    expect(result.content).toEqual([{ type: 'text', text: '{"jobs":[]}' }]);
-    expect(result._meta).toEqual({
-      'sapp/talenthub-card': { mode: { kind: 'overdue', withinDays: 7 }, link: 'https://talenthub.example/exec' },
-    });
-  });
-
-  it('adds no card meta to the tools without a card', async () => {
-    const { client } = await startWithFakeTalentHub(false, { items: [], job: null });
-    const approvals = await client.callTool({ name: 'talenthub_pending_approvals', arguments: {} });
-    await client.close();
-    expect(approvals.isError).toBeFalsy();
-    expect(approvals._meta).toBeUndefined();
+    expect(result.isError).toBeFalsy();
+    expect(calls).toEqual(['mcp_renderPage']);
+    expect(audit.map((a) => `${a.user}:${a.tool}:${a.outcome}`)).toEqual(['hm.one@sapp.edu.vn:talenthub_open_page:ok']);
   });
 
   it('shows the source-failure message and audits UPSTREAM_FAILED when TalentHub cannot be reached', async () => {
-    const { client, audit } = await startWithFakeTalentHub(true);
-    const result = await client.callTool({ name: 'talenthub_overdue_jobs', arguments: {} });
+    const { client, audit } = await startWithFakeTalentHub({ fail: true });
+    const result = await client.callTool({ name: 'talenthub_open_page', arguments: {} });
     await client.close();
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([{ type: 'text', text: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.' }]);
-    expect(result._meta).toBeUndefined();
-    expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['talenthub_overdue_jobs:UPSTREAM_FAILED']);
+    expect(audit.map((a) => `${a.tool}:${a.outcome}`)).toEqual(['talenthub_open_page:UPSTREAM_FAILED']);
   });
 });
