@@ -29,4 +29,4 @@ export {
   type IdentityResolver,
 } from './identity';
 export { concurrencyLimiter, ttlCache, type Limiter, type TtlCache } from './limits';
-export { createConnectorServer, loadExtras, runTool, type ConnectorServer, type ServerDependencies } from './server';
+export { createConnectorServer, isKeyOnlyRequest, loadExtras, runTool, type ConnectorServer, type ServerDependencies } from './server';

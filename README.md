@@ -60,7 +60,18 @@ The hub accepts a request in one of two forms, which never mix:
   `X-Hub-Key: <HUB_SHARED_KEY>:<email>`. The value is split at its last `:`. This form is used only when the request
   has no `X-User-Email` header at all; with one, `X-Hub-Key` must be the plain key.
 
-In both forms the key must match and the email must belong to `HUB_ALLOWED_EMAIL_DOMAIN`, or the hub answers 401.
+In both forms the key must match and the email must belong to `HUB_ALLOWED_EMAIL_DOMAIN`, or the hub answers 401,
+with one exception: a request with the right key but no usable email (missing, or not an email of that domain) is
+answered when it only does the MCP handshake, `initialize`, `ping`, notifications and `tools/list`. It is listed the
+connector's fixed tools only; per-user tools are not asked for, and every other method gets 401. This lets SAPP
+Copilot check a server whose `X-User-Email` is `{{LIBRECHAT_USER_EMAIL}}`: it connects once to list the tools before
+any user exists, and sends the placeholder unreplaced.
+
+A Copilot MCP server made by an admin can send the signed-in user's email: create it through Copilot's API
+(`POST /api/mcp/servers`) with `headers` `X-Hub-Key: <HUB_SHARED_KEY>` and `X-User-Email: {{LIBRECHAT_USER_EMAIL}}`,
+since the MCP screen has no header field. Copilot fills the placeholder only on servers whose author and last editor
+of the address or headers hold a trusted role (`mcpSettings.trustedIdentityRoles` in Copilot). Such a server cannot set
+`timeout`, so Copilot waits at most 60 s for one call.
 
 The combined header is meant for testing. Whoever types it into the UI learns the shared key, LibreChat stores it,
 and every call through that server runs as the one fixed email, even when the server is shared with other users.

@@ -10,6 +10,11 @@ export type HeaderBag = Record<string, string | string[] | undefined>;
 /** Turns request headers into an identity, or null when the caller is not authenticated. */
 export interface IdentityResolver {
   resolve(headers: HeaderBag): Identity | null;
+  /**
+   * Whether the request carries the right shared key, whatever its email. A caller with the key but no usable email
+   * (a client probing the server before any user exists) may be served the handshake and the fixed tool list only.
+   */
+  hasKey?(headers: HeaderBag): boolean;
 }
 
 export interface HeaderIdentityOptions {
@@ -64,7 +69,19 @@ export function headerIdentity(options: HeaderIdentityOptions): IdentityResolver
   const keyHeader = (options.keyHeader ?? DEFAULT_KEY_HEADER).toLowerCase();
   const emailHeader = (options.emailHeader ?? DEFAULT_EMAIL_HEADER).toLowerCase();
 
+  // Compare digests so that keys of any length take the same time.
+  const matches = (key: string) => timingSafeEqual(digest(key), expected);
+
   return {
+    hasKey(headers) {
+      const keyValue = single(headers[keyHeader]);
+      if (keyValue === null) return false;
+      if (headers[emailHeader] !== undefined) return matches(keyValue);
+      // No email header: the plain key, or the combined form with an email part that may not be usable.
+      if (matches(keyValue)) return true;
+      const combined = splitCombined(keyValue);
+      return combined !== null && matches(combined.key);
+    },
     resolve(headers) {
       const keyValue = single(headers[keyHeader]);
       if (keyValue === null) return null;
@@ -81,8 +98,7 @@ export function headerIdentity(options: HeaderIdentityOptions): IdentityResolver
         raw = single(headers[emailHeader]);
       }
 
-      // Compare digests so that keys of any length take the same time.
-      if (!timingSafeEqual(digest(key), expected)) return null;
+      if (!matches(key)) return null;
       if (raw === null) return null;
       const email = raw.trim().toLowerCase();
       if (!EMAIL_PATTERN.test(email)) return null;

@@ -89,6 +89,22 @@ const initialize = JSON.stringify({
   params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'raw', version: '1' } },
 });
 
+const listTools = JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+const callPing = JSON.stringify({
+  jsonrpc: '2.0',
+  id: 3,
+  method: 'tools/call',
+  params: { name: 'example_ping', arguments: { message: 'hi' } },
+});
+const UNAUTHENTICATED = { error: { code: 'UNAUTHENTICATED', message: 'Missing or invalid credentials.' } };
+
+/** The JSON-RPC answer of a hub reply, whether it came as JSON or as one server-sent event. */
+async function rpc(res: Response): Promise<unknown> {
+  const body = await res.text();
+  const data = body.startsWith('{') || body.startsWith('[') ? body : body.split('\n').find((l) => l.startsWith('data: '))?.slice(6);
+  return JSON.parse(data ?? 'null');
+}
+
 function post(base: string, path: string, headers: Record<string, string>, body = initialize) {
   return fetch(new URL(path, base), {
     method: 'POST',
@@ -159,17 +175,18 @@ describe('MCP endpoint', () => {
     ['no key', { 'x-user-email': EMAIL }],
     ['a wrong key', { 'x-hub-key': 'wrong-key-0123456789abcdef', 'x-user-email': EMAIL }],
     ['a short key', { 'x-hub-key': 'abc', 'x-user-email': EMAIL }],
-    ['no email', { 'x-hub-key': KEY }],
-    ['an email of another domain', { 'x-hub-key': KEY, 'x-user-email': 'a@gmail.com' }],
-    ['a look-alike domain', { 'x-hub-key': KEY, 'x-user-email': 'a@sapp.edu.vn.evil.com' }],
+    ['an empty key', { 'x-hub-key': '', 'x-user-email': EMAIL }],
+    ['a key with extra characters', { 'x-hub-key': `${KEY}x`, 'x-user-email': EMAIL }],
+    ['a key cut short', { 'x-hub-key': KEY.slice(0, -1), 'x-user-email': EMAIL }],
     ['a combined header with a wrong key', { 'x-hub-key': `wrong-key-0123456789abcdef:${EMAIL}` }],
-    ['a combined header of another domain', { 'x-hub-key': `${KEY}:a@gmail.com` }],
     ['a combined header next to an email header', { 'x-hub-key': `${KEY}:${EMAIL}`, 'x-user-email': EMAIL }],
-  ])('answers 401 and runs no tool with %s', async (_label, headers) => {
+  ])('answers 401 to a handshake, and runs no tool, with %s', async (_label, headers) => {
     const { base, audit } = await startHub();
-    const res = await post(base, '/mcp/example', headers);
-    expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: { code: 'UNAUTHENTICATED', message: 'Missing or invalid credentials.' } });
+    for (const body of [initialize, listTools, callPing]) {
+      const res = await post(base, '/mcp/example', headers, body);
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual(UNAUTHENTICATED);
+    }
     expect(audit).toEqual([]);
   });
 
@@ -193,6 +210,82 @@ describe('MCP endpoint', () => {
     const res = await fetch(new URL('/mcp/example', base), { method, headers: { 'x-hub-key': KEY, 'x-user-email': EMAIL } });
     expect(res.status).toBe(405);
     expect(res.headers.get('allow')).toBe('POST');
+  });
+});
+
+// The right key with no usable email: SAPP Copilot probes a server it stores with `{{LIBRECHAT_USER_EMAIL}}` unreplaced.
+describe('a caller with the shared key but no usable email', () => {
+  const PLACEHOLDER = '{{LIBRECHAT_USER_EMAIL}}';
+  const keyed: [string, Record<string, string>][] = [
+    ['the email placeholder left unreplaced', { 'x-hub-key': KEY, 'x-user-email': PLACEHOLDER }],
+    ['the placeholder in the combined header', { 'x-hub-key': `${KEY}:${PLACEHOLDER}` }],
+    ['no email header at all', { 'x-hub-key': KEY }],
+    ['an empty email', { 'x-hub-key': KEY, 'x-user-email': '' }],
+    ['an email of another domain', { 'x-hub-key': KEY, 'x-user-email': 'a@gmail.com' }],
+    ['a look-alike domain', { 'x-hub-key': KEY, 'x-user-email': 'a@sapp.edu.vn.evil.com' }],
+    ['an email with a second @', { 'x-hub-key': KEY, 'x-user-email': 'a@b@sapp.edu.vn' }],
+    ['a combined header of another domain', { 'x-hub-key': `${KEY}:a@gmail.com` }],
+    ['a combined header with no email part', { 'x-hub-key': `${KEY}:` }],
+  ];
+
+  it.each(keyed)('gets the handshake and the fixed tool list with %s', async (_label, headers) => {
+    const { base, audit } = await startHub();
+    const init = await post(base, '/mcp/example', headers, initialize);
+    expect(init.status).toBe(200);
+    expect(await rpc(init)).toMatchObject({ id: 1, result: { serverInfo: { name: 'sapp-mcp-hub/example' } } });
+    const list = await post(base, '/mcp/example', headers, listTools);
+    expect(list.status).toBe(200);
+    expect(await rpc(list)).toMatchObject({ id: 2, result: { tools: [{ name: 'example_ping' }] } });
+    expect(audit).toEqual([]);
+  });
+
+  it.each(keyed)('is refused every tool call with %s, and nothing runs', async (_label, headers) => {
+    const { base, audit } = await startHub();
+    const res = await post(base, '/mcp/example', headers, callPing);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual(UNAUTHENTICATED);
+    expect(audit).toEqual([]);
+  });
+
+  it('can connect with the MCP client and list tools, but not call one', async () => {
+    const { base, audit } = await startHub();
+    const client = await connect(base, '/mcp/example', { 'x-hub-key': KEY, 'x-user-email': PLACEHOLDER });
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['example_ping']);
+    await expect(client.ping()).resolves.toEqual({});
+    await expect(client.callTool({ name: 'example_ping', arguments: { message: 'hi' } })).rejects.toThrow(/UNAUTHENTICATED/);
+    await client.close();
+    expect(audit).toEqual([]);
+  });
+
+  it.each([
+    ['resources/list', { jsonrpc: '2.0', id: 4, method: 'resources/list' }],
+    ['resources/read', { jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'ui://example/x.html' } }],
+    ['resources/templates/list', { jsonrpc: '2.0', id: 4, method: 'resources/templates/list' }],
+    ['prompts/list', { jsonrpc: '2.0', id: 4, method: 'prompts/list' }],
+    ['an unknown method', { jsonrpc: '2.0', id: 4, method: 'admin/dump' }],
+    ['a look-alike of tools/list', { jsonrpc: '2.0', id: 4, method: 'tools/listx' }],
+    ['a look-alike of initialize', { jsonrpc: '2.0', id: 4, method: 'initialize ' }],
+    ['"notifications" without a name', { jsonrpc: '2.0', method: 'notifications' }],
+    ['a message with no method', { jsonrpc: '2.0', id: 4 }],
+    ['a message whose method is not a string', { jsonrpc: '2.0', id: 4, method: 7 }],
+    ['an empty batch', []],
+    ['a batch of a non-object', [1]],
+    ['a batch mixing tools/list with a tool call', [JSON.parse(listTools), JSON.parse(callPing)]],
+  ])('is refused %s, as unauthenticated', async (_label, body) => {
+    const { base, audit } = await startHub();
+    const res = await post(base, '/mcp/example', { 'x-hub-key': KEY, 'x-user-email': PLACEHOLDER }, JSON.stringify(body));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual(UNAUTHENTICATED);
+    expect(audit).toEqual([]);
+  });
+
+  it('gets a batch of allowed messages, a notification included', async () => {
+    const { base } = await startHub();
+    const batch = [{ jsonrpc: '2.0', method: 'notifications/initialized' }, JSON.parse(listTools), { jsonrpc: '2.0', id: 5, method: 'ping' }];
+    const res = await post(base, '/mcp/example', { 'x-hub-key': KEY, 'x-user-email': PLACEHOLDER }, JSON.stringify(batch));
+    expect(res.status).toBe(200);
+    const answers = (await rpc(res)) as { id: number }[];
+    expect(answers.map((a) => a.id).sort()).toEqual([2, 5]);
   });
 });
 

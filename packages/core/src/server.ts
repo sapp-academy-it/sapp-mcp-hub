@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { AuditLog } from './audit';
 import { acceptExtras, type CardDefinition, type Connector, type ConnectorExtras, type ToolDefinition } from './connector';
-import { describeError } from './errors';
+import { describeError, HubError } from './errors';
 import type { Identity } from './identity';
 import type { Limiter } from './limits';
 
@@ -82,6 +82,25 @@ function toolCalls(body: unknown, known: ReadonlySet<string>): { key: string; na
   });
 }
 
+/** Methods a caller with the shared key but no usable email may send: the handshake and the fixed tool list. */
+const KEY_ONLY_METHODS = new Set(['initialize', 'ping', 'tools/list']);
+
+/**
+ * Whether every message of a request body is one a caller with the shared key but no usable email may send:
+ * `initialize`, `ping`, `tools/list` or a notification. An empty batch, or anything that is not a JSON-RPC message
+ * with a method, is not.
+ */
+export function isKeyOnlyRequest(body: unknown): boolean {
+  const messages = Array.isArray(body) ? body : [body];
+  if (messages.length === 0) return false;
+  return messages.every((message) => {
+    if (typeof message !== 'object' || message === null || Array.isArray(message)) return false;
+    const { method } = message as { method?: unknown };
+    if (typeof method !== 'string') return false;
+    return KEY_ONLY_METHODS.has(method) || /^notifications\/[a-z_/]+$/i.test(method);
+  });
+}
+
 /** Methods whose answer depends on a connector's extras. */
 const EXTRAS_METHODS = new Set(['tools/list', 'resources/list', 'resources/read', 'resources/templates/list']);
 
@@ -144,9 +163,13 @@ export async function loadExtras(
   }
 }
 
+/**
+ * `identity` is null for a caller with the shared key but no usable email: such a server lists the connector's own
+ * tools and runs none of them (the hub lets that caller send only `isKeyOnlyRequest` bodies; this is a second guard).
+ */
 export function createConnectorServer(
   connector: Connector,
-  identity: Identity,
+  identity: Identity | null,
   deps: ServerDependencies,
   extras?: ConnectorExtras,
 ): ConnectorServer {
@@ -182,6 +205,12 @@ export function createConnectorServer(
     const handler = (args: unknown, extra: { requestId: RequestId }) => {
       const key = `${idKey(extra.requestId)}|${tool.name}`;
       handled.set(key, (handled.get(key) ?? 0) + 1);
+      if (identity === null) {
+        return Promise.resolve<CallToolResult>({
+          content: [{ type: 'text', text: describeError(new HubError('NO_PERMISSION')).message }],
+          isError: true,
+        });
+      }
       return runTool(connector, tool, args, identity, deps);
     };
     const ui = {
@@ -194,6 +223,7 @@ export function createConnectorServer(
   return {
     server,
     auditRefusedCalls(body) {
+      if (identity === null) return;
       const remaining = new Map(handled);
       for (const call of toolCalls(body, known)) {
         const key = `${call.key}|${call.name}`;
