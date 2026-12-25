@@ -10,7 +10,7 @@ function fakePage() {
   const posted: { message: unknown; origin: string }[] = [];
   const parent = { postMessage: (message: unknown, origin: string) => posted.push({ message, origin }) };
   let listener!: (event: { source: unknown; data: unknown }) => void;
-  const win: ShimWindow = { parent, addEventListener: (_type, l) => (listener = l) };
+  const win: ShimWindow = { parent, addEventListener: (type, l) => void (type === 'message' && (listener = l as typeof listener)) };
   installShim(win);
   const run = (win.google!.script as { run: Runner }).run;
   const reply = (data: unknown, source: unknown = parent) => listener({ source, data });
@@ -144,8 +144,8 @@ describe('links of the page', () => {
     let onClick!: (event: ShimClick) => void;
     installShim({
       parent: { postMessage: (message) => posted.push(message) },
-      addEventListener() {},
-      document: { addEventListener: (_type, l) => (onClick = l) },
+      // On the window: it runs after every listener of the page's document, so a click the page handled there is seen as handled.
+      addEventListener: (type, l) => void (type === 'click' && (onClick = l as typeof onClick)),
     });
     const link = href === null ? null : { getAttribute: () => href };
     const preventDefault = vi.fn();

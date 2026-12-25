@@ -15,8 +15,7 @@ export interface ShimClick {
 /** The part of the page's window the shim uses, so a test can give it a fake one. */
 export interface ShimWindow {
   parent: { postMessage(message: unknown, targetOrigin: string): void };
-  addEventListener(type: 'message', listener: (event: { source: unknown; data: unknown }) => void): void;
-  document?: { addEventListener(type: 'click', listener: (event: ShimClick) => void): void };
+  addEventListener(type: 'message' | 'click', listener: (event: { source: unknown; data: unknown } & ShimClick) => void): void;
   google?: { script?: Record<string, unknown> };
 }
 
@@ -48,7 +47,9 @@ export function installShim(win: ShimWindow): void {
     else chain.fail?.(failure(reply.message), chain.user);
   });
 
-  win.document?.addEventListener('click', (event) => {
+  // On the window, not the document: the shim runs before the page's scripts, and a listener of the document would run
+  // before the page's own there, so a click the page cancels would still open the link.
+  win.addEventListener('click', (event) => {
     if (event.defaultPrevented || !event.isTrusted) return;
     const target = event.target as { closest?: (selector: string) => { getAttribute(name: string): string | null } | null } | null;
     const url = target?.closest?.('a[href]')?.getAttribute('href')?.trim();

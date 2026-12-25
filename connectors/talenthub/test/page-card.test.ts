@@ -378,7 +378,7 @@ describe('page card links (a link clicked in the page)', () => {
     expect(t.opened).toEqual([{ url: 'https://meet.google.com/abc' }, { url: 'https://meet.google.com/abc' }]);
   });
 
-  it('opens nothing when no person has just clicked: a script of the page cannot send data out in an address', async () => {
+  it('opens nothing when no person has just clicked in the page', async () => {
     const t = start();
     activation({ isActive: false });
     await t.send(request);

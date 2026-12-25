@@ -77,8 +77,8 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
     if (!frame || !source || event.source !== source) return;
     const link = safeLink(readOpenRequest(event.data));
     if (link) {
-      // A click in the frame counts as one in this window too. Without it, a script of the page is asking, and an
-      // address could carry the page's data out. A browser that cannot tell is let through.
+      // A click in the frame counts as one in this window too. Without a recent one, a script of the page is asking.
+      // This does not stop a script that waits for any click, and a browser that cannot tell is let through.
       if (view.navigator.userActivation?.isActive !== false) open(link);
       return;
     }

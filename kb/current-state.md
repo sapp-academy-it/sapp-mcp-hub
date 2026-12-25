@@ -24,7 +24,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 ## Missing / switched off
 
 - `talenthub` runs against a TalentHub test copy only.
-- No tool gives the model TalentHub data as text.
+- No tool gives the model candidate data as text; it gets the job list and report figures only.
 - No OIDC identity; the only way to write in TalentHub is a button of the trial page.
 - In the card, TalentHub buttons that ask with the browser's `confirm()` do nothing; TalentHub must ask inside the page.
 - Page actions need a host that lets a card call an app-only tool (not proven).
