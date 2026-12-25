@@ -5,8 +5,8 @@ buttons in a card. Served at `/mcp/talenthub`.
 
 | Tool | Calls | Does |
 |---|---|---|
-| `talenthub_jobs` | `mcp_action` → `apiDanhSachJob` | Jobs the user may see: id, title, division, level, headcount, status, dates, days left, SLA, TA names; filter by status, division or due within N days |
-| `talenthub_report` | `mcp_action` → `apiBaoCao` | The recruiting report of a period (month, quarter, year, to date, or from/to): headline figures, time to fill by job/source/level, SLA by step, overdue by division, funnel, hires per TA (names) |
+| `talenthub_jobs` | `mcp_action` → `apiDanhSachJob` | Jobs the user may see: id, title, division, level, headcount, status, dates, days left, SLA, TA names; filter by status (as stored: Mở, Nháp, Tạm dừng, Đóng, Hủy; the screen labels Đang tuyển and Bản nháp are understood), division or due within N days (jobs in status Mở only) |
+| `talenthub_report` | `mcp_action` → `apiBaoCao` | The recruiting report of a period (month, quarter, year, to date, or from/to): headline figures, time to fill by job (`filled`: somebody was hired)/source/level, SLA by step with how many cases are late now, overdue by division, funnel, hires per TA (names) |
 | `talenthub_open_page` | `mcp_renderPage` | Shows the TalentHub web app page built for the user in a card |
 | `talenthub_page_action` (pages only) | `mcp_action` | Runs one api function of that page as the user, for a button of the page |
 
@@ -48,6 +48,9 @@ frame. At most 2 calls of a page run at once; the rest wait in the card, in orde
 slots. The tool is not read-only, is never cached, and calls `mcp_action` with the signed-in user's email, never one
 from its arguments.
 
+The browser's own `confirm()`, `alert()` and `prompt()` do not work in the frame (`confirm()` answers no at once): a
+button of the page must ask inside the page.
+
 `visibility: app` only hides the tool from the list; a call by name is served to anyone. So `talenthub_open_page` gives
 the card, in `_meta` (which the model does not get), a token: an HMAC of the user's email and an expiry (30 minutes),
 signed with a random key kept in memory (new at every start, so a restart ends all tokens; reopen the page). The tool
@@ -62,6 +65,13 @@ not shown as failed, so a user who retries does not write twice. The host's MCP 
 130000 in `deploy/librechat.mcp.example.yaml`), or a slow write shows as failed while it completes. A request near the 4 MiB cap needs `HUB_BODY_LIMIT`
 above its `1mb` default (the example env file sets `5mb`). Not proven yet, needs a real host: whether LibreChat lets a
 card call an app-only tool.
+
+### Links
+
+The frame may open no tab, so the shim hands a click on an `http` or `https` link to the card, which asks the host to
+open it (`openLink`); if the host refuses, the card shows the address as text. The card takes the request only from its
+own frame, for an address of at most 2048 characters, and only right after a person's click where the browser can tell
+(`navigator.userActivation`), so a script of the page cannot send data out in an address.
 
 Not proven yet, needs a real host: whether a host's content security policy for cards lets a `srcdoc` frame load
 (without `frameDomains` the MCP Apps default is `frame-src 'none'`), and whether the host keeps `_meta` out of the

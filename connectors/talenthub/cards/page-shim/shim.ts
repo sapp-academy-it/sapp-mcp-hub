@@ -1,12 +1,22 @@
 // Gives a TalentHub page `google.script.run`, which only exists inside Google's own page. A call posts a message to
 // the card that shows the page; the card runs it through the hub and posts the answer back. The page keeps using
-// withSuccessHandler / withFailureHandler / withUserObject as it does in Apps Script.
-import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_BYTES, paramsBytes, readActionReply, TOO_LARGE_MESSAGE } from '../page/protocol';
+// withSuccessHandler / withFailureHandler / withUserObject as it does in Apps Script. A click on a web link is handed to
+// the card too: the page's links open a new tab, which its sandboxed frame may not do.
+import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_BYTES, paramsBytes, readActionReply, TOO_LARGE_MESSAGE, WEB_LINK_PATTERN } from '../page/protocol';
+
+/** The part of a click the shim reads. */
+export interface ShimClick {
+  defaultPrevented: boolean;
+  isTrusted: boolean;
+  target: unknown;
+  preventDefault(): void;
+}
 
 /** The part of the page's window the shim uses, so a test can give it a fake one. */
 export interface ShimWindow {
   parent: { postMessage(message: unknown, targetOrigin: string): void };
   addEventListener(type: 'message', listener: (event: { source: unknown; data: unknown }) => void): void;
+  document?: { addEventListener(type: 'click', listener: (event: ShimClick) => void): void };
   google?: { script?: Record<string, unknown> };
 }
 
@@ -36,6 +46,15 @@ export function installShim(win: ShimWindow): void {
     pending.delete(reply.id);
     if (reply.ok) chain.ok?.(reply.result, chain.user);
     else chain.fail?.(failure(reply.message), chain.user);
+  });
+
+  win.document?.addEventListener('click', (event) => {
+    if (event.defaultPrevented || !event.isTrusted) return;
+    const target = event.target as { closest?: (selector: string) => { getAttribute(name: string): string | null } | null } | null;
+    const url = target?.closest?.('a[href]')?.getAttribute('href')?.trim();
+    if (!url || !WEB_LINK_PATTERN.test(url)) return;
+    event.preventDefault();
+    win.parent.postMessage({ sappHubOpen: true, url }, '*');
   });
 
   const failLater = (chain: Chain, message: string) => {

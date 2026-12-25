@@ -12,6 +12,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - MCP App cards: a connector may serve `ui://<id>/<name>.html` pages; `packages/card-kit` builds `connectors/*/cards/*` into one HTML each.
 - A connector may add tools and cards per caller (`extras`); no connector uses it now.
 - Off unless `TALENTHUB_PAGE_TRIAL=true`: `talenthub_open_page` shows the TalentHub page in a card; buttons via card-only `talenthub_page_action`.
+- Web links clicked in that page open through the host (`kb/specs/2026-12-25-talenthub-match-source.md`).
 - `talenthub_jobs`, `talenthub_report`: named fields via `mcp_action`, no candidate data (`kb/specs/2026-12-24-talenthub-read-tools.md`).
 - `HUB_CONNECTORS` lists the served connectors explicitly; each reads its settings at start (`configure`), missing ones stop the hub.
 - `talenthub` calls TalentHub's `mcp_renderPage` and `mcp_action` via `packages/google` (Apps Script API, system account).
@@ -25,6 +26,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - `talenthub` runs against a TalentHub test copy only.
 - No tool gives the model TalentHub data as text.
 - No OIDC identity; the only way to write in TalentHub is a button of the trial page.
+- In the card, TalentHub buttons that ask with the browser's `confirm()` do nothing; TalentHub must ask inside the page.
 - Page actions need a host that lets a card call an app-only tool (not proven).
 - Deployed by hand on one IT VM, reachable on the LAN; no reverse proxy or HTTPS.
 - Process gates of vibemaestro: not installed.

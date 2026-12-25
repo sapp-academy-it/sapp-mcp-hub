@@ -57,7 +57,8 @@ The TalentHub page for `caller`, shown in a card.
 It runs one api function of the web app page as `caller`: for a button of the page shown by `mcp_renderPage` (the hub's
 shim gives that page `google.script.run`, and each call arrives here), and for the hub's two read tools, which always
 ask `apiDanhSachJob` with no params and `apiBaoCao` with `[period, from, to, {}]`. Both must stay on TalentHub's allow
-list.
+list. The hub reads the job statuses as stored (`Mở` is the open one) and `apiBaoCao`'s `sla[].qua` as a list, of which
+only the length is used; tell the hub's side before changing either.
 
 - `args`: `{ "fn": string, "params": array }`; `fn` matches `^api[A-Za-z0-9_]{1,60}$`; `params` is an array of JSON
   values, at most 4 MiB (4,194,304 bytes) of UTF-8 as JSON text; the hub refuses more before calling, whatever way TalentHub counts. TalentHub decides which `fn` it runs for which `caller`, as

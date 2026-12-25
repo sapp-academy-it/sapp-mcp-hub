@@ -342,3 +342,73 @@ describe('page card actions (google.script.run from the page)', () => {
     expect(root.querySelector('iframe')!.getAttribute('sandbox')).toBe('allow-scripts');
   });
 });
+
+describe('page card links (a link clicked in the page)', () => {
+  const frameWindow = { postMessage() {} };
+  const activation = (value: unknown) => Object.defineProperty(window.navigator, 'userActivation', { value, configurable: true });
+  afterEach(() => activation(undefined));
+
+  function start(openLink: () => Promise<unknown> = async () => ({})) {
+    const opened: unknown[] = [];
+    const app = {
+      ontoolresult: undefined,
+      connect: async () => undefined,
+      openLink: (args: unknown) => {
+        opened.push(args);
+        return openLink();
+      },
+      callServerTool: async () => ({}),
+    } as unknown as PageCardApp;
+    void startPageCard(app, root);
+    app.ontoolresult!(page(PAGE) as never);
+    Object.defineProperty(root.querySelector('iframe')!, 'contentWindow', { value: frameWindow, configurable: true });
+    const send = (data: unknown, source: unknown = frameWindow) => {
+      window.dispatchEvent(new MessageEvent('message', { data, source: source as Window }));
+      return new Promise((r) => setTimeout(r, 5));
+    };
+    return { opened, send };
+  }
+  const request = { sappHubOpen: true, url: 'https://meet.google.com/abc' };
+
+  it('asks the host to open the link, also when the browser says a person has just clicked', async () => {
+    const t = start();
+    await t.send(request);
+    activation({ isActive: true });
+    await t.send(request);
+    expect(t.opened).toEqual([{ url: 'https://meet.google.com/abc' }, { url: 'https://meet.google.com/abc' }]);
+  });
+
+  it('opens nothing when no person has just clicked: a script of the page cannot send data out in an address', async () => {
+    const t = start();
+    activation({ isActive: false });
+    await t.send(request);
+    expect(t.opened).toEqual([]);
+  });
+
+  it('ignores a request from any window but its own frame', async () => {
+    const t = start();
+    for (const source of [window.parent, {}, null]) await t.send(request, source);
+    expect(t.opened).toEqual([]);
+  });
+
+  it.each([
+    ['no marker', { url: 'https://a.vn' }],
+    ['a marker that is not true', { sappHubOpen: 1, url: 'https://a.vn' }],
+    ['an address that is not text', { sappHubOpen: true, url: { href: 'https://a.vn' } }],
+    ['a javascript address', { sappHubOpen: true, url: 'javascript:alert(1)' }],
+    ['a data address', { sappHubOpen: true, url: 'data:text/html,x' }],
+    ['a relative address', { sappHubOpen: true, url: '/exec' }],
+    ['an address over 2048 characters', { sappHubOpen: true, url: `https://a.vn/${'x'.repeat(2048)}` }],
+  ])('ignores a request with %s', async (_name, data) => {
+    const t = start();
+    await t.send(data);
+    expect(t.opened).toEqual([]);
+  });
+
+  it('shows the address as text when the host will not open it, and keeps the page', async () => {
+    const t = start(async () => ({ isError: true }));
+    await t.send(request);
+    expect(root.querySelector('.link-failed')!.textContent).toBe('Khung chat không mở được liên kết. Địa chỉ: https://meet.google.com/abc');
+    expect(root.querySelector('iframe')).not.toBeNull();
+  });
+});

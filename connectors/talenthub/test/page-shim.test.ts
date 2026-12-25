@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { installShim, TOO_LARGE_MESSAGE, UNSUPPORTED_MESSAGE, type ShimWindow } from '../cards/page-shim/shim';
+import { installShim, TOO_LARGE_MESSAGE, UNSUPPORTED_MESSAGE, type ShimClick, type ShimWindow } from '../cards/page-shim/shim';
 
 // The runner answers to any function name, so a test can call any of them: a typed index would force a check before every call.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -134,5 +134,40 @@ describe('the google.script.run shim', () => {
     installShim(win);
     expect(win.google!.script!.host).toBe('kept');
     expect(typeof win.google!.script!.run).toBe('object');
+  });
+});
+
+describe('links of the page', () => {
+  /** A click on an element inside `<a href=...>`, or outside any link when href is null. */
+  function click(href: string | null, over: Partial<ShimClick> = {}) {
+    const posted: unknown[] = [];
+    let onClick!: (event: ShimClick) => void;
+    installShim({
+      parent: { postMessage: (message) => posted.push(message) },
+      addEventListener() {},
+      document: { addEventListener: (_type, l) => (onClick = l) },
+    });
+    const link = href === null ? null : { getAttribute: () => href };
+    const preventDefault = vi.fn();
+    onClick({ defaultPrevented: false, isTrusted: true, target: { closest: () => link }, preventDefault, ...over });
+    return { posted, preventDefault };
+  }
+
+  it('asks the card to open an http or https link, instead of the new tab the frame may not open', () => {
+    const c = click('https://meet.google.com/abc-defg-hij');
+    expect(c.posted).toEqual([{ sappHubOpen: true, url: 'https://meet.google.com/abc-defg-hij' }]);
+    expect(c.preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'mailto:a@b.vn', '#tab', '/exec', '', null])('leaves the link %j alone', (href) => {
+    const c = click(href);
+    expect(c.posted).toEqual([]);
+    expect(c.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('leaves alone a click the page handled itself, one made by a script, and one on something that is not an element', () => {
+    expect(click('https://a.vn', { defaultPrevented: true }).posted).toEqual([]);
+    expect(click('https://a.vn', { isTrusted: false }).posted).toEqual([]);
+    expect(click('https://a.vn', { target: null }).posted).toEqual([]);
   });
 });

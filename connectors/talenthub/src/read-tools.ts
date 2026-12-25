@@ -15,8 +15,14 @@ export const REPORT_FN = 'apiBaoCao';
 export const MAX_ROWS = 200;
 const MAX_TEXT = 200;
 
-/** Job statuses TalentHub uses for a job that is no longer open. */
-const CLOSED_STATUSES = new Set(['Đóng', 'Hủy']);
+/** The status TalentHub stores for a job that is recruiting; drafts, paused, closed and cancelled jobs have another. */
+const OPEN_STATUS = 'Mở';
+
+/** Labels of TalentHub's screen that differ from the stored status, in lower case. */
+const STATUS_LABELS: ReadonlyMap<string, string> = new Map([
+  ['đang tuyển', OPEN_STATUS],
+  ['bản nháp', 'Nháp'],
+]);
 
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
@@ -109,13 +115,13 @@ export function jobsTool(call: () => Call, now: () => number): ToolDefinition {
     name: JOBS_TOOL,
     title: 'Tin tuyển dụng',
     description:
-      'Danh sách tin tuyển dụng trên TalentHub mà người hỏi được xem: mã tin, vị trí, khối, cấp bậc, số lượng, trạng thái, ngày mở, hạn tuyển, số ngày còn lại, SLA, TA phụ trách (tên). Lọc theo trạng thái, khối, hoặc tin đang mở đã quá hạn/sắp đến hạn trong N ngày. Không có dữ liệu ứng viên.',
+      'Danh sách tin tuyển dụng trên TalentHub mà người hỏi được xem: mã tin, vị trí, khối, cấp bậc, số lượng, trạng thái, ngày mở, hạn tuyển (ngày mở + SLA), số ngày còn lại, SLA, TA phụ trách (tên). Lọc theo trạng thái, khối, hoặc tin đang mở đã quá hạn/sắp đến hạn trong N ngày. Không có dữ liệu ứng viên.',
     readOnly: true,
     inputSchema: z
       .object({
-        status: z.string().trim().min(1).max(40).optional().describe('Trạng thái tin, đúng như TalentHub ghi, ví dụ "Đang tuyển".'),
+        status: z.string().trim().min(1).max(40).optional().describe('Trạng thái tin: "Mở" (đang tuyển), "Nháp", "Tạm dừng", "Đóng" hoặc "Hủy".'),
         division: z.string().trim().min(1).max(80).optional().describe('Khối của tin.'),
-        dueWithinDays: z.number().int().min(0).max(60).optional().describe('Chỉ tin đang mở đã quá hạn hoặc đến hạn trong số ngày này.'),
+        dueWithinDays: z.number().int().min(0).max(60).optional().describe('Chỉ tin trạng thái Mở đã quá hạn hoặc đến hạn trong số ngày này.'),
       })
       .strict(),
     async handler(args, context) {
@@ -139,11 +145,14 @@ export function jobsTool(call: () => Call, now: () => number): ToolDefinition {
         };
       }).filter((j) => j.jobId !== null);
       const same = (a: string | null, b: string) => a !== null && a.toLowerCase() === b.toLowerCase();
-      if (args.status !== undefined) jobs = jobs.filter((j) => same(j.status, args.status!));
+      if (args.status !== undefined) {
+        const status = STATUS_LABELS.get(args.status.toLowerCase()) ?? args.status;
+        jobs = jobs.filter((j) => same(j.status, status));
+      }
       if (args.division !== undefined) jobs = jobs.filter((j) => same(j.division, args.division!));
       if (args.dueWithinDays !== undefined) {
         const within = args.dueWithinDays;
-        jobs = jobs.filter((j) => j.daysLeft !== null && j.daysLeft <= within && !(j.status !== null && CLOSED_STATUSES.has(j.status)));
+        jobs = jobs.filter((j) => j.daysLeft !== null && j.daysLeft <= within && j.status === OPEN_STATUS);
       }
       const { items, more } = capped(jobs);
       const data = { today: day, jobs: items, ...(more ? { more } : {}) };
@@ -169,7 +178,7 @@ export function reportTool(call: () => Call): ToolDefinition {
     name: REPORT_TOOL,
     title: 'Báo cáo tuyển dụng',
     description:
-      'Báo cáo tuyển dụng TalentHub của một kỳ, trong phạm vi người hỏi được xem: số liệu chính (nhuCau nhu cầu, done đã tuyển đủ, dang đang tuyển, fill % hoàn thành, onTime % đúng hạn, ttf số ngày tuyển trung bình, ttfTruoc của kỳ trước, onb đã onboard, showUp % đi làm, acc đồng ý offer...), thời gian tuyển theo tin/nguồn/cấp bậc, SLA theo bước, tin quá hạn theo khối, phễu, số tuyển theo TA (tên). Không có dữ liệu ứng viên.',
+      'Báo cáo tuyển dụng TalentHub của một kỳ, trong phạm vi người hỏi được xem: số liệu chính (nhuCau nhu cầu, done đã tuyển đủ, dang đang tuyển, fill % hoàn thành, onTime % đúng hạn, ttf số ngày tuyển trung bình, ttfTruoc của kỳ trước, onb đã onboard, showUp % đi làm, acc đồng ý offer...), thời gian tuyển theo tin (filled: đã có người nhận việc; chưa thì days là số ngày đã mở)/nguồn/cấp bậc, SLA theo bước (late: số hồ sơ đang ở bước đó và đã quá SLA), tin quá hạn theo khối, phễu, số tuyển theo TA (tên). Không có dữ liệu ứng viên.',
     readOnly: true,
     inputSchema: z
       .object({
@@ -196,13 +205,15 @@ export function reportTool(call: () => Call): ToolDefinition {
       const data = {
         period: { from: isoDate(ky.tu), to: isoDate(ky.den) },
         headline: Object.fromEntries(HEADLINE.map((k) => [k, num(the[k])])),
-        timeToFillByJob: capped(rows(o.tgJob, (j) => ({ jobId: text(j.ma), title: text(j.ten), days: num(j.ngay), closed: j.chot === true, slaDays: num(j.sla) }))),
+        // `chot`: somebody was hired, so `days` is the time to fill; else the days the job has been open. Not "closed".
+        timeToFillByJob: capped(rows(o.tgJob, (j) => ({ jobId: text(j.ma), title: text(j.ten), days: num(j.ngay), filled: j.chot === true, slaDays: num(j.sla) }))),
         bySource: capped(rows(o.tgNguon, (n) => ({
           source: text(n.nguon), daysToFill: num(n.ngay), onboarded: num(n.onb), onboardedPct: num(n.onbPct),
           cv: num(n.cv), offers: num(n.offer), offerPct: num(n.offerPct), cvToOfferPct: num(n.cvOffer),
         }))),
         byLevel: capped(rows(o.tgCap, (c) => ({ level: text(c.cap), daysToFill: num(c.ngay), jobs: num(c.soJob) }))),
-        slaBySteps: capped(rows(o.sla, (s) => ({ step: text(s.buoc), onTimePct: num(s.pct), total: num(s.tong), late: num(s.qua) }))),
+        // `qua` is the list of the late cases, with candidate ids: only how many there are goes on.
+        slaBySteps: capped(rows(o.sla, (s) => ({ step: text(s.buoc), onTimePct: num(s.pct), total: num(s.tong), late: Array.isArray(s.qua) ? s.qua.length : null }))),
         overdueByDivision: capped(rows(o.jobQuaHan, (q) => ({ division: text(q.pb), jobs: num(q.so) }))),
         overdueByType: { fullTime: num(qh.ft), partTime: num(qh.pt) },
         funnel: capped(

@@ -3,8 +3,9 @@
 // The page is TalentHub's own code. It runs in an iframe with `sandbox="allow-scripts"` only: no same origin, so it
 // cannot read or change this card's document; no top navigation, popups or forms. The card's MCP Apps connection
 // listens to `window.parent` only, so a message the page posts is not taken as the host's. A message the page posts to
-// `window.top` reaches the host itself, which must check its source (the MCP Apps host bridge does). The one thing the
-// card does for the page is run its `google.script.run` calls through the hub (see card.ts).
+// `window.top` reaches the host itself, which must check its source (the MCP Apps host bridge does). What the
+// card does for the page is run its `google.script.run` calls through the hub and ask the host to open a link a person
+// clicked (see card.ts).
 
 import { readPageMeta } from './meta';
 
@@ -89,7 +90,7 @@ export function renderPage(root: HTMLElement, result: CardResult, open: (url: st
 export function renderLinkFailed(root: HTMLElement, url: string): void {
   const doc = root.ownerDocument;
   root.querySelector('.link-failed')?.remove();
-  const note = el(doc, 'p', 'notice error link-failed', 'Khung chat không mở được liên kết. Địa chỉ TalentHub: ');
+  const note = el(doc, 'p', 'notice error link-failed', 'Khung chat không mở được liên kết. Địa chỉ: ');
   note.append(el(doc, 'span', 'mono', url));
   root.insertBefore(note, root.querySelector('iframe'));
 }
