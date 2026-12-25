@@ -4,8 +4,8 @@
 // cannot read or change this card's document; no top navigation, popups or forms. The card's MCP Apps connection
 // listens to `window.parent` only, so a message the page posts is not taken as the host's. A message the page posts to
 // `window.top` reaches the host itself, which must check its source (the MCP Apps host bridge does). What the
-// card does for the page is run its `google.script.run` calls through the hub and ask the host to open a link a person
-// clicked (see card.ts).
+// card does for the page is run its `google.script.run` calls through the hub and ask the host to open a web link, right after a person
+// acted in the page (see card.ts).
 
 import { readPageMeta } from './meta';
 

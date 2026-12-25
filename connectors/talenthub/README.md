@@ -71,8 +71,8 @@ card call an app-only tool.
 The frame may open no tab, so the shim hands a click on an `http` or `https` link to the card, which asks the host to
 open it (`openLink`); if the host refuses, the card shows the address as text. The card takes the request only from its
 own frame, for an address of at most 2048 characters, and only right after a person's click where the browser can tell
-(`navigator.userActivation`). That stops a script that asks on its own, not one that waits for a click anywhere in the
-page: for a few seconds after it, the script can have any address opened, and an address can carry data out. The page's
+(`navigator.userActivation`). That stops a script that asks on its own, not one that waits for a click or a key press
+anywhere in the page: for a few seconds after it, the script can have any address opened, and an address can carry data out. The page's
 scripts are therefore trusted as TalentHub's own code.
 
 Not proven yet, needs a real host: whether a host's content security policy for cards lets a `srcdoc` frame load

@@ -178,7 +178,7 @@ export function reportTool(call: () => Call): ToolDefinition {
     name: REPORT_TOOL,
     title: 'Báo cáo tuyển dụng',
     description:
-      'Báo cáo tuyển dụng TalentHub của một kỳ, trong phạm vi người hỏi được xem: số liệu chính (nhuCau nhu cầu, done đã tuyển đủ, dang đang tuyển, fill % hoàn thành, onTime % đúng hạn, ttf số ngày tuyển trung bình, ttfTruoc của kỳ trước, onb đã onboard, showUp % đi làm, acc đồng ý offer...), thời gian tuyển theo tin (filled true: đã có ít nhất một người nhận việc và có ngày đồng ý offer, chưa chắc đủ số lượng; filled false: chưa ghi nhận như vậy, days là số ngày từ khi mở đến nay hoặc đến khi đóng)/nguồn/cấp bậc, SLA theo bước (late: số hồ sơ đang ở bước đó và đã quá SLA), tin quá hạn theo khối, phễu, số tuyển theo TA (tên). Không có dữ liệu ứng viên.',
+      'Báo cáo tuyển dụng TalentHub của một kỳ, trong phạm vi người hỏi được xem: số liệu chính (nhuCau nhu cầu, done đã tuyển đủ, dang đang tuyển, fill % hoàn thành, onTime % đúng hạn, ttf số ngày tuyển trung bình, ttfTruoc của kỳ trước, onb đã onboard, showUp % đi làm, acc đồng ý offer...), thời gian tuyển theo tin (filled true: tính đến hết kỳ đã có ít nhất một người nhận việc và có ngày đồng ý offer, chưa chắc đủ số lượng, days là số ngày trung bình từ khi mở tin đến khi đồng ý offer; filled false: tính đến hết kỳ chưa ghi nhận ai như vậy, days là số ngày từ khi mở đến nay hoặc đến khi đóng)/nguồn/cấp bậc, SLA theo bước (late: số hồ sơ đang ở bước đó và đã quá SLA), tin quá hạn theo khối, phễu, số tuyển theo TA (tên). Không có dữ liệu ứng viên.',
     readOnly: true,
     inputSchema: z
       .object({
@@ -205,7 +205,7 @@ export function reportTool(call: () => Call): ToolDefinition {
       const data = {
         period: { from: isoDate(ky.tu), to: isoDate(ky.den) },
         headline: Object.fromEntries(HEADLINE.map((k) => [k, num(the[k])])),
-        // `chot`: at least one hire with an offer-accepted date, so `days` is the time to fill; else the days from opening
+        // `chot`: at least one hire up to the period's end with an offer-accepted date, so `days` is the time to fill; else the days from opening
         // to now, or to the closing. Not "closed", nor every seat filled.
         timeToFillByJob: capped(rows(o.tgJob, (j) => ({ jobId: text(j.ma), title: text(j.ten), days: num(j.ngay), filled: j.chot === true, slaDays: num(j.sla) }))),
         bySource: capped(rows(o.tgNguon, (n) => ({
