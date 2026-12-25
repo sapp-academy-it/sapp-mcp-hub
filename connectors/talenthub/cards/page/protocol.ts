@@ -7,6 +7,9 @@ export const PAGE_ACTION_TOOL = 'talenthub_page_action';
 /** The page's api functions a button may call: the same pattern TalentHub's `mcp_action` accepts. */
 export const ACTION_FN_PATTERN = /^api[A-Za-z0-9_]{1,60}$/;
 
+/** The links of the page the card opens: absolute http or https addresses only. */
+export const WEB_LINK_PATTERN = /^https?:\/\//i;
+
 /** The largest parameters one action may carry: 4 MB of UTF-8 as JSON text; checked by the shim, the card and the tool. */
 export const MAX_ACTION_PARAMS_BYTES = 4 * 1024 * 1024;
 
@@ -43,6 +46,23 @@ export interface ActionRequest {
 export type ActionReply =
   | { sappHubReply: true; id: number; ok: true; result: unknown }
   | { sappHubReply: true; id: number; ok: false; message: string };
+
+/** What the frame posts to the card when a person clicks a link: the frame itself may open no tab. */
+export interface OpenRequest {
+  sappHubOpen: true;
+  url: string;
+}
+
+/** The longest address a page may ask the card to open. */
+export const MAX_LINK_CHARS = 2048;
+
+/** The address in a message the frame sent, or nothing when it is not an http or https open request. */
+export function readOpenRequest(data: unknown): string | undefined {
+  if (typeof data !== 'object' || data === null) return undefined;
+  const { sappHubOpen, url } = data as Record<string, unknown>;
+  if (sappHubOpen !== true || typeof url !== 'string' || url.length > MAX_LINK_CHARS) return undefined;
+  return WEB_LINK_PATTERN.test(url) ? url : undefined;
+}
 
 /** The size of params as UTF-8 JSON text, or Infinity when they are not JSON at all. */
 export function paramsBytes(params: unknown[]): number {

@@ -17,7 +17,7 @@ const JOB = {
   ngay_mo: '01/12/2026',
   han_tuyen: '27/12/2026',
   sla_ngay: '30',
-  trang_thai: 'Đang tuyển',
+  trang_thai: 'Mở',
   che_do_hien_thi: 'Công khai',
   link_jd: 'https://docs.google.com/document/d/x',
   // Fields TalentHub must never send here; if it does, they must not reach the model.
@@ -63,7 +63,7 @@ describe('talenthub_jobs', () => {
           division: 'Kinh doanh',
           level: 'Chuyên viên',
           headcount: 2,
-          status: 'Đang tuyển',
+          status: 'Mở',
           openedOn: '2026-12-01',
           dueOn: '2026-12-27',
           daysLeft: 3,
@@ -86,14 +86,19 @@ describe('talenthub_jobs', () => {
   it('filters by status and division without regard to case, in the hub', async () => {
     const t = build(() =>
       ok([
-        { ...JOB, ma_job: 'A', khoi: 'Kinh doanh', trang_thai: 'Đang tuyển' },
-        { ...JOB, ma_job: 'B', khoi: 'Vận hành', trang_thai: 'Đang tuyển' },
+        { ...JOB, ma_job: 'A', khoi: 'Kinh doanh', trang_thai: 'Mở' },
+        { ...JOB, ma_job: 'B', khoi: 'Vận hành', trang_thai: 'Mở' },
         { ...JOB, ma_job: 'C', khoi: 'Kinh doanh', trang_thai: 'Tạm dừng' },
+        { ...JOB, ma_job: 'D', khoi: 'Kinh doanh', trang_thai: 'Nháp' },
       ]),
     );
     const ids = async (args: unknown) => ((await t.call('talenthub_jobs', args)).data as { jobs: { jobId: string }[] }).jobs.map((j) => j.jobId);
-    expect(await ids({ status: 'đang tuyển' })).toEqual(['A', 'B']);
-    expect(await ids({ division: 'kinh doanh' })).toEqual(['A', 'C']);
+    expect(await ids({ status: 'mở' })).toEqual(['A', 'B']);
+    expect(await ids({ status: 'tạm dừng' })).toEqual(['C']);
+    expect(await ids({ division: 'kinh doanh' })).toEqual(['A', 'C', 'D']);
+    // The labels of TalentHub's screen for the stored "Mở" and "Nháp".
+    expect(await ids({ status: 'Đang tuyển' })).toEqual(['A', 'B']);
+    expect(await ids({ status: 'Bản nháp' })).toEqual(['D']);
     expect(await ids({ status: 'Đang tuyển', division: 'Vận hành' })).toEqual(['B']);
   });
 
@@ -106,6 +111,8 @@ describe('talenthub_jobs', () => {
         { ...JOB, ma_job: 'IN8', han_tuyen: '01/01/2027' },
         { ...JOB, ma_job: 'CLOSED', han_tuyen: '20/12/2026', trang_thai: 'Đóng' },
         { ...JOB, ma_job: 'CANCELLED', han_tuyen: '20/12/2026', trang_thai: 'Hủy' },
+        { ...JOB, ma_job: 'PAUSED', han_tuyen: '20/12/2026', trang_thai: 'Tạm dừng' },
+        { ...JOB, ma_job: 'DRAFT', han_tuyen: '20/12/2026', trang_thai: 'Nháp' },
         { ...JOB, ma_job: 'NODATE', han_tuyen: '' },
       ]),
     );
@@ -175,7 +182,12 @@ const REPORT = {
   tgJob: [{ ma: 'J1', ten: 'Chuyên viên', ngay: 18, chot: true, kyTruoc: 20, sla: 30 }],
   tgNguon: [{ nguon: 'TopCV', ngay: 20, onb: 2, onbPct: 67, cvOffer: 10, cv: 30, offer: 3, offerPct: 60 }],
   tgCap: [{ cap: 'Chuyên viên', ngay: 21, soJob: 5 }],
-  sla: [{ buoc: 'Lọc CV', pct: 90, tong: 10, qua: 1 }],
+  // As apiBaoCao sends it: `qua` is the list of the late cases, each naming a candidate by id.
+  sla: [
+    { buoc: 'Lọc CV', pct: 80, tong: 10, qua: [{ uv: 'UV-0001', job: 'J1', gioQua: 5, ta: 'Trần Thị B', hm: 'Lê C' }, { uv: 'UV-0002', job: 'J1', gioQua: 9, ta: '', hm: '' }] },
+    { buoc: 'Offer', pct: null, tong: 0, qua: [] },
+    { buoc: 'Hired', pct: null, tong: 0 },
+  ],
   jobQuaHan: [{ pb: 'Kinh doanh', so: 2 }],
   qhLoai: { ft: 2, pt: 0 },
   soTuyenTA: [
@@ -216,17 +228,24 @@ describe('talenthub_report', () => {
         nhuCau: 10, mo: null, dong: null, done: 4, dang: 6, fill: 40, onb: 3, cho: null, showUp: null, suDen: null, suTong: null,
         onTime: 75, ontime: null, overdue: null, chuaHan: null, khongSla: null, quaHanTrong: null, ttf: 21, ttfTruoc: null, acc: null, phanHoi: null,
       },
-      timeToFillByJob: { items: [{ jobId: 'J1', title: 'Chuyên viên', days: 18, closed: true, slaDays: 30 }], more: 0 },
+      timeToFillByJob: { items: [{ jobId: 'J1', title: 'Chuyên viên', days: 18, filled: true, slaDays: 30 }], more: 0 },
       bySource: { items: [{ source: 'TopCV', daysToFill: 20, onboarded: 2, onboardedPct: 67, cv: 30, offers: 3, offerPct: 60, cvToOfferPct: 10 }], more: 0 },
       byLevel: { items: [{ level: 'Chuyên viên', daysToFill: 21, jobs: 5 }], more: 0 },
-      slaBySteps: { items: [{ step: 'Lọc CV', onTimePct: 90, total: 10, late: 1 }], more: 0 },
+      slaBySteps: {
+        items: [
+          { step: 'Lọc CV', onTimePct: 80, total: 10, late: 2 },
+          { step: 'Offer', onTimePct: null, total: 0, late: 0 },
+          { step: 'Hired', onTimePct: null, total: 0, late: null },
+        ],
+        more: 0,
+      },
       overdueByDivision: { items: [{ division: 'Kinh doanh', jobs: 2 }], more: 0 },
       overdueByType: { fullTime: 2, partTime: 0 },
       funnel: { items: [{ stage: 'Ứng tuyển', count: 30 }, { stage: 'Onboard', count: 3 }], more: 0 },
       hiresByTa: { items: [{ ta: 'Trần Thị B', hires: 3 }, { ta: null, hires: 1 }], more: 0 },
       note: 'Chưa trừ ngày On-hold.',
     });
-    expect(result.text).not.toMatch(/@|Nguyễn Văn A|secret/);
+    expect(result.text).not.toMatch(/@|Nguyễn Văn A|secret|UV-000/);
   });
 
   it('keeps nulls where a period has no data', async () => {

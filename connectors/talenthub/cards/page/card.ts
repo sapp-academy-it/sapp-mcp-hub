@@ -10,10 +10,11 @@ import {
   MAX_ACTIONS_WAITING,
   PAGE_ACTION_TOOL,
   readActionRequest,
+  readOpenRequest,
   TOO_LARGE_MESSAGE,
   type ActionReply,
 } from './protocol';
-import { renderLinkFailed, renderLoading, renderPage, type CardResult } from './render';
+import { renderLinkFailed, renderLoading, renderPage, safeLink, type CardResult } from './render';
 
 export { ACTION_FAILED_MESSAGE };
 
@@ -74,6 +75,13 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
     const frame = root.querySelector('iframe');
     const source = frame?.contentWindow;
     if (!frame || !source || event.source !== source) return;
+    const link = safeLink(readOpenRequest(event.data));
+    if (link) {
+      // A click in the frame counts as one in this window too. Without a recent one, a script of the page is asking.
+      // This does not stop a script that waits for any click, and a browser that cannot tell is let through.
+      if (view.navigator.userActivation?.isActive !== false) open(link);
+      return;
+    }
     const request = readActionRequest(event.data);
     if (!request) return;
     const current = () => root.querySelector('iframe') === frame;
