@@ -32,6 +32,19 @@ describe('what the talenthub connector serves', () => {
     expect(c.extras).toBeUndefined();
   });
 
+  it('calls nothing it shows a trial: not a tool, not a card, not the card page', async () => {
+    const c = createTalentHubConnector({ client: fakeClient().client, webUrl: WEB, pageTrial: true });
+    const pages = await Promise.all(c.cards!.map(({ html }) => (typeof html === 'string' ? html : html())));
+    const shown = [
+      ...c.tools.flatMap((t) => [t.title, t.description]),
+      ...c.cards!.flatMap((card) => [card.title, card.description]),
+      ...pages,
+    ];
+    expect(shown).toContain('Trang TalentHub');
+    expect(pages[0]).toContain('<title>Trang TalentHub</title>');
+    expect(shown.filter((text) => /bản thử/i.test(text ?? ''))).toEqual([]);
+  });
+
   it('serves no tool and no card with the trial off', () => {
     const c = createTalentHubConnector({ client: fakeClient().client, webUrl: WEB });
     expect(c.tools).toEqual([]);

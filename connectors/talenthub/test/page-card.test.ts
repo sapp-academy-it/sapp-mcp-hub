@@ -35,6 +35,7 @@ describe('page card rendering', () => {
     expect(frames[0]!.srcdoc).toBe(PAGE);
     expect(root.querySelector('h1')?.textContent).toBe('TalentHub');
     expect(root.querySelector('button')?.textContent).toBe('Mở trong TalentHub');
+    expect([...root.querySelector('header')!.children].map((part) => part.textContent)).toEqual(['TalentHub', 'Mở trong TalentHub']);
   });
 
   it('never parses the page into the card: markup and scripts in it create no element of the card', () => {

@@ -68,7 +68,7 @@ export function renderPage(root: HTMLElement, result: CardResult, open: (url: st
   }
 
   const bar = el(doc, 'header', 'bar');
-  bar.append(el(doc, 'h1', undefined, 'TalentHub'), el(doc, 'span', 'tag', 'Bản thử'));
+  bar.append(el(doc, 'h1', undefined, 'TalentHub'));
   const safe = safeLink(link);
   if (safe) {
     const button = el(doc, 'button', 'btn', 'Mở trong TalentHub');

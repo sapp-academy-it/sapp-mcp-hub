@@ -16,16 +16,15 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - `talenthub_jobs`, `talenthub_report`: named fields via `mcp_action`, no candidate data (`kb/specs/2026-12-24-talenthub-read-tools.md`).
 - `HUB_CONNECTORS` lists the served connectors explicitly; each reads its settings at start (`configure`), missing ones stop the hub.
 - `talenthub` calls TalentHub's `mcp_renderPage` and `mcp_action` via `packages/google` (Apps Script API, system account).
-- Those two functions: `connectors/talenthub/CONTRACT.md`.
+- Those two functions, in TalentHub's `THU` and `THAT` modes: `connectors/talenthub/CONTRACT.md`.
 - The hub ships as one bundled file in a container (`deploy/`); CI checks, builds and smoke-tests the container.
 - On a VM, `deploy/vm.sh` deploys a git version, checks `/healthz`, rolls back and shows status and logs (`kb/specs/2026-12-18-vm-deploy-script.md`).
 - Specs: `kb/specs/`, one per change; the TalentHub read and jobs card specs describe tools removed by the page-only spec; plan: `kb/plans/2026-12-17-mcp-hub-khung-va-talenthub.md`.
 
 ## Missing / switched off
 
-- `talenthub` runs against a TalentHub test copy only.
 - No tool gives the model candidate data as text; it gets the job list and report figures only.
-- No OIDC identity; the only way to write in TalentHub is a button of the trial page.
+- No OIDC identity; the only way to write in TalentHub is a button of its page.
 - In the card, TalentHub buttons that ask with the browser's `confirm()` do nothing; TalentHub must ask inside the page.
 - Page actions need a host that lets a card call an app-only tool (not proven).
 - Deployed by hand on one IT VM, reachable on the LAN; no reverse proxy or HTTPS.

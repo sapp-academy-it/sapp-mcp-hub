@@ -10,7 +10,8 @@ buttons in a card. Served at `/mcp/talenthub`.
 | `talenthub_open_page` | `mcp_renderPage` | Shows the TalentHub web app page built for the user in a card |
 | `talenthub_page_action` (pages only) | `mcp_action` | Runs one api function of that page as the user, for a button of the page |
 
-All four are served only when `TALENTHUB_PAGE_TRIAL=true` (TalentHub runs both functions only in its `THU` mode); otherwise the connector serves no tool, a client's `tools/list`
+All four are served only when `TALENTHUB_PAGE_TRIAL=true` (the name is historical: it works with the test and the official TalentHub, where the page holds real candidates and
+its buttons act for real); otherwise the connector serves no tool, a client's `tools/list`
 on it fails ("Method not found"), and it is best left out of `HUB_CONNECTORS`. They call TalentHub's
 Apps Script functions through the Apps Script API, as one system account, passing the signed-in user's email.
 TalentHub applies its own permissions; the connector holds no business rule. The functions are described in

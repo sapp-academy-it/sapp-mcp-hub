@@ -90,7 +90,7 @@ describe('talenthub page trial through the hub', () => {
     await client.close();
     expect(calls).toEqual([{ fn: 'mcp_renderPage', params: [{ version: 1, caller: 'hm.one@sapp.edu.vn', args: {} }] }]);
     expect(result.content).toEqual([
-      { type: 'text', text: `Đã mở trang TalentHub trong khung chat (bản thử). Địa chỉ TalentHub: ${WEB}` },
+      { type: 'text', text: `Đã mở trang TalentHub trong khung chat. Địa chỉ TalentHub: ${WEB}` },
     ]);
     expect(result.structuredContent).toEqual({ link: WEB });
     const meta = (result._meta as Record<string, { html: string; link: string }>)['sapp/talenthub-page']!;

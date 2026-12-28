@@ -38,7 +38,7 @@ export interface TalentHubDependencies {
   actionClient?: AppsScriptClient;
   /** Address of the TalentHub web app, given to the user as the place to act. */
   webUrl: string;
-  /** Serves the trial page tool, which shows the TalentHub page with its candidate data in a card. Off by default. */
+  /** `TALENTHUB_PAGE_TRIAL`: serves the tools, the page with its candidate data included. Off by default. */
   pageTrial?: boolean;
   now?: () => number;
 }
@@ -65,16 +65,16 @@ export function talentHubCaller(deps: Pick<TalentHubDependencies, 'client'>): Ca
   };
 }
 
-/** The trial card that shows the TalentHub page itself. */
+/** The card that shows the TalentHub page itself. */
 export const PAGE_CARD_URI = 'ui://talenthub/page.html';
 
-/** The trial tool: served only when the connector's page trial is on. */
+/** The page tool: served only when `TALENTHUB_PAGE_TRIAL` is on. */
 export const PAGE_TOOL = 'talenthub_open_page';
 
 const CARDS: CardDefinition[] = [
   {
     uri: PAGE_CARD_URI,
-    title: 'Trang TalentHub (bản thử)',
+    title: 'Trang TalentHub',
     description: 'Thẻ hiện trang TalentHub theo quyền của người hỏi, các nút bấm chạy với quyền đó.',
     html: pageCardHtml,
   },
@@ -99,7 +99,7 @@ function buildTools(state: () => State, now: () => number = Date.now): ToolDefin
       title: 'Mở trang TalentHub',
       card: PAGE_CARD_URI,
       description:
-        'Bản thử: mở trang TalentHub ngay trong khung chat, đúng phạm vi người hỏi được xem trên TalentHub. Các nút trên trang chạy thao tác với quyền của người hỏi. Nội dung trang không được gửi cho trợ lý.',
+        'Mở trang TalentHub ngay trong khung chat, đúng phạm vi người hỏi được xem trên TalentHub. Các nút trên trang chạy thao tác với quyền của người hỏi. Nội dung trang không được gửi cho trợ lý.',
       readOnly: true,
       inputSchema: z.object({}).strict(),
       async handler(_args, context) {
@@ -108,7 +108,7 @@ function buildTools(state: () => State, now: () => number = Date.now): ToolDefin
         // The page holds candidate data: it goes to the card in `_meta` only. The model gets one line and the link.
         const meta: PageMeta = { html: withActionShim(page.html), link: webUrl, token: tokens.mint(context.identity.email) };
         return {
-          text: `Đã mở trang TalentHub trong khung chat (bản thử). Địa chỉ TalentHub: ${webUrl}`,
+          text: `Đã mở trang TalentHub trong khung chat. Địa chỉ TalentHub: ${webUrl}`,
           data: { link: webUrl },
           meta: { [PAGE_META_KEY]: meta },
         };
@@ -121,7 +121,7 @@ function buildTools(state: () => State, now: () => number = Date.now): ToolDefin
   ];
 }
 
-/** Every tool needs TalentHub's THU mode (mcp_renderPage, mcp_action): all are served only with the trial on. */
+/** Every tool runs on mcp_renderPage or mcp_action: all are served only with `TALENTHUB_PAGE_TRIAL` on. */
 const TRIAL_TOOLS = new Set([JOBS_TOOL, REPORT_TOOL, PAGE_TOOL, PAGE_ACTION_TOOL]);
 
 /** The tools and cards to serve: the tools and the page card only when the trial is on. */
