@@ -38,10 +38,12 @@ describe('what the talenthub connector serves', () => {
     const shown = [
       ...c.tools.flatMap((t) => [t.title, t.description]),
       ...c.cards!.flatMap((card) => [card.title, card.description]),
-      ...pages,
+      // The built card script holds Vietnamese letters as \uXXXX: read them back, or the search below sees none.
+      ...pages.map((page) => page.replace(/\\u([0-9a-f]{4})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))),
     ];
     expect(shown).toContain('Trang TalentHub');
     expect(pages[0]).toContain('<title>Trang TalentHub</title>');
+    expect(shown.at(-1)).toContain('Mở trong TalentHub');
     expect(shown.filter((text) => /bản thử/i.test(text ?? ''))).toEqual([]);
   });
 

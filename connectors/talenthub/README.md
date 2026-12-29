@@ -10,8 +10,8 @@ buttons in a card. Served at `/mcp/talenthub`.
 | `talenthub_open_page` | `mcp_renderPage` | Shows the TalentHub web app page built for the user in a card |
 | `talenthub_page_action` (pages only) | `mcp_action` | Runs one api function of that page as the user, for a button of the page |
 
-All four are served only when `TALENTHUB_PAGE_TRIAL=true` (the name is historical: it works with the test and the official TalentHub, where the page holds real candidates and
-its buttons act for real); otherwise the connector serves no tool, a client's `tools/list`
+All four are served only when `TALENTHUB_PAGE_TRIAL=true` (the name is historical: it works with the test and the official TalentHub; the page's
+buttons write to the data TalentHub is using, and on the official one mail reaches the candidates); otherwise the connector serves no tool, a client's `tools/list`
 on it fails ("Method not found"), and it is best left out of `HUB_CONNECTORS`. They call TalentHub's
 Apps Script functions through the Apps Script API, as one system account, passing the signed-in user's email.
 TalentHub applies its own permissions; the connector holds no business rule. The functions are described in
@@ -92,7 +92,7 @@ Needed only when the connector is enabled; the hub refuses to start without them
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | required | Refresh token of the system account the script runs as |
 | `TALENTHUB_DEV_MODE` | `false` | `true` runs the latest saved code instead of the deployment (script owner only) |
 | `TALENTHUB_TIMEOUT_MS` | `30000` | Time limit of one call; page actions always wait 120 s |
-| `TALENTHUB_PAGE_TRIAL` | `false` | `true` serves the page tool, its action tool and its card |
+| `TALENTHUB_PAGE_TRIAL` | `false` | `true` serves the four tools and the page card |
 
 ## Errors
 

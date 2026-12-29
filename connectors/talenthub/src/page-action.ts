@@ -1,4 +1,4 @@
-// The trial's second half: the tool a button of the TalentHub page calls, and the shim that lets the page call it.
+// The page's second half: the tool a button of the TalentHub page calls, and the shim that lets the page call it.
 // Only the page card calls the tool (visibility "app"); the assistant does not see it.
 import { defineTool, HubError, type ToolDefinition } from '@sapp-mcp-hub/core';
 import { z } from 'zod';
