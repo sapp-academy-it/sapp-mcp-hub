@@ -33,7 +33,7 @@ describe('talenthub_open_page (trial)', () => {
   it('gives the model one line with the link, keeps the page out of text and data, and puts it in _meta for the card', async () => {
     const t = connector(() => ok({ html: PAGE }));
     const result = await t.call();
-    expect(result.text).toBe(`Đã mở trang TalentHub trong khung chat (bản thử). Địa chỉ TalentHub: ${WEB}`);
+    expect(result.text).toBe(`Đã mở trang TalentHub trong khung chat. Địa chỉ TalentHub: ${WEB}`);
     expect(result.data).toEqual({ link: WEB });
     const meta = (result.meta as Record<string, { html: string; link: string; token: string }>)['sapp/talenthub-page']!;
     expect(withoutShim(meta.html)).toBe(PAGE);

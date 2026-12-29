@@ -49,8 +49,12 @@ The TalentHub page for `caller`, shown in a card.
 - `args`: `{}`.
 - `data`: `{ "html": string }`: the TalentHub web app page, built with the permissions of `caller`, 1 byte to 5 MiB
   (5,242,880 bytes) of UTF-8. Other fields are dropped.
-- The page holds candidate data. The hub shows it in a card only and never gives it to the model; TalentHub refuses
-  the call outside `che_do = THU`. A `caller` with no active role gets TalentHub's refusal page as `html`.
+- The page holds candidate data. The hub shows it in a card only and never gives it to the model.
+- TalentHub answers when its `che_do` is `THU` (test) or `THAT` (official), and refuses with `NO_PERMISSION` for any other
+  value; so does `mcp_action`. What a `caller` sees and may do follows their role in both, and in both the page's
+  buttons write to the data TalentHub is using, which may be real in `THU` too. The mode decides where mail goes: to an
+  internal mailbox in `THU`, to the candidates in `THAT`.
+- A `caller` with no active role gets TalentHub's refusal page as `html`.
 
 ### `mcp_action`
 

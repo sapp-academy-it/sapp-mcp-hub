@@ -26,8 +26,8 @@ function utf8Bytes(text: string): number {
 
 export const functions = {
   /**
-   * Trial, outside version 1: the TalentHub web app page built for the caller, shown in a card. The page holds
-   * candidate data, so it goes to the card only (see CONTRACT.md, "Trial: mcp_renderPage").
+   * Outside version 1: the TalentHub web app page built for the caller, shown in a card. The page holds
+   * candidate data, so it goes to the card only (see CONTRACT.md, "mcp_renderPage").
    */
   mcp_renderPage: {
     args: z.object({}),
@@ -39,8 +39,8 @@ export const functions = {
     }),
   },
   /**
-   * Trial, outside version 1: runs one api function of the TalentHub web app page as the caller, for a button of the
-   * page shown by `talenthub_open_page` (see CONTRACT.md, "Trial: mcp_action"). It may also answer ACTION_FAILED.
+   * Outside version 1: runs one api function of the TalentHub web app page as the caller, for a button of the
+   * page shown by `talenthub_open_page` (see CONTRACT.md, "mcp_action"). It may also answer ACTION_FAILED.
    */
   mcp_action: {
     args: z.object({
