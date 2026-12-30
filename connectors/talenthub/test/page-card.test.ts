@@ -184,12 +184,14 @@ describe('page card actions (google.script.run from the page)', () => {
     return { app: app as unknown as Card, calls, options, send };
   }
   const request = { sappHubAction: true, id: 4, fn: 'apiLuuDon', params: [{ id: 7 }] };
+  const state = (value: string) => ({ content: [{ type: 'text', text: 'Đã hỏi kết quả thao tác.' }], _meta: { 'sapp/talenthub-action': { state: value } } });
+  const actions = (calls: Call[]) => calls.filter((c) => c.name === 'talenthub_page_action');
   const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
   it('runs a call from its own frame through the action tool with the page\'s token and posts the result back to that frame', async () => {
     const t = start(async () => done({ saved: 3 }));
     await t.send(request);
-    expect(t.calls).toEqual([{ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ id: 7 }], token: 'TOKEN-1' } }]);
+    expect(t.calls).toEqual([{ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ id: 7 }], pressId: expect.stringMatching(/^[0-9a-f]{32}$/), token: 'TOKEN-1' } }]);
     expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: true, result: { saved: 3 } }, origin: '*' }]);
   });
 
@@ -220,22 +222,10 @@ describe('page card actions (google.script.run from the page)', () => {
     expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Ứng viên đã được chuyển bước.' }, origin: '*' }]);
   });
 
-  it('posts a plain message as the failure when the host call itself fails, never the error text', async () => {
-    const broken = start(() => Promise.reject(new Error('socket hang up')));
-    await broken.send(request);
-    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Không thực hiện được thao tác trên TalentHub.' }, origin: '*' }]);
-  });
-
   it('says the data was too large when the failure is the hub\'s 413, and nothing more specific otherwise', async () => {
     const big = start(() => Promise.reject(new Error('Error POSTing to endpoint (HTTP 413): Request body too large.')));
     await big.send(request);
     expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Dữ liệu gửi đi quá lớn.' }, origin: '*' }]);
-  });
-
-  it('does not show a result as a success when the answer has no result in _meta, nor the raw text of it', async () => {
-    const t = start(async () => ({ content: [{ type: 'text', text: '{"result":{"ten":"Nguyễn Văn A"}}' }], structuredContent: { result: 1 } }));
-    await t.send(request);
-    expect(posted).toEqual([{ message: { sappHubReply: true, id: 4, ok: false, message: 'Không thực hiện được thao tác trên TalentHub.' }, origin: '*' }]);
   });
 
   it('ignores a message whose source is not the frame: the host, another frame, or nothing', async () => {
@@ -289,13 +279,14 @@ describe('page card actions (google.script.run from the page)', () => {
 
   it('frees the slot and fails the call when the host call throws at once, instead of returning a promise', async () => {
     let n = 0;
-    const t = start(() => {
+    const t = start((call) => {
+      if (call.name === 'talenthub_page_action_status') return Promise.resolve(state('NOT_RUN'));
       if (n++ < 2) throw new Error('bridge closed');
       return Promise.resolve(done(1));
     });
-    for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id }, source: frameWindow as unknown as Window }));
-    await wait();
-    expect(t.calls).toHaveLength(3);
+    for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id, params: [id] }, source: frameWindow as unknown as Window }));
+    await wait(20);
+    expect(actions(t.calls)).toHaveLength(3);
     expect(posted.map((p) => `${(p.message as { id: number }).id}:${(p.message as { ok: boolean }).ok}`)).toEqual(['1:false', '2:false', '3:true']);
   });
 
@@ -310,10 +301,14 @@ describe('page card actions (google.script.run from the page)', () => {
 
   it('frees the slot when a call fails, so the queue goes on', async () => {
     let n = 0;
-    const t = start(() => (n++ < 2 ? Promise.reject(new Error('boom')) : Promise.resolve(done(1))));
+    const t = start(async (call) => {
+      if (call.name === 'talenthub_page_action_status') return state('NOT_RUN');
+      if (n++ < 2) throw new Error('boom');
+      return done(1);
+    });
     for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id }, source: frameWindow as unknown as Window }));
-    await wait();
-    expect(t.calls).toHaveLength(3);
+    await wait(20);
+    expect(actions(t.calls)).toHaveLength(3);
   });
 
   it('drops a reply for a page that has been replaced by another result in the meantime', async () => {
@@ -336,6 +331,147 @@ describe('page card actions (google.script.run from the page)', () => {
     release.shift()!();
     await wait();
     expect(t.calls).toHaveLength(2);
+  });
+
+  describe('a press with no sure answer', () => {
+    const UNKNOWN = 'Chưa rõ kết quả: TalentHub có thể đã ghi thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
+    const DONE = 'TalentHub đã chạy xong thao tác này nhưng trang chưa nhận được kết quả. Đừng bấm lại, hãy mở lại trang để xem.';
+    const FAILED = 'TalentHub báo lỗi khi chạy thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
+    const NOT_RUN = 'Thao tác chưa chạy trên TalentHub, bạn bấm lại được.';
+    const refusal = (text: string) => ({ isError: true, content: [{ type: 'text', text }] });
+    const idOf = (call: Call) => (call.arguments as { pressId: string }).pressId;
+    const messages = () => posted.map((p) => (p.message as { message?: string; ok: boolean }).message ?? 'ok');
+    /** `states` answers the status questions in turn (the last one repeats); an Error rejects. `act` answers the presses. */
+    function press(act: (n: number) => Promise<unknown>, states: (string | Error)[]) {
+      let pressed = 0;
+      let asked = 0;
+      const t = start(async (call) => {
+        if (call.name === 'talenthub_page_action') return act(++pressed);
+        const next = states[Math.min(asked++, states.length - 1)]!;
+        if (next instanceof Error) throw next;
+        return state(next);
+      });
+      const send = (data: object = request) => {
+        window.dispatchEvent(new MessageEvent('message', { data, source: frameWindow as unknown as Window }));
+        return vi.advanceTimersByTimeAsync(1);
+      };
+      return { ...t, send, asked: () => t.calls.length - actions(t.calls).length };
+    }
+    const lost = () => Promise.reject(new Error('MCP error -32001: Request timed out'));
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ['DONE', DONE],
+      ['FAILED', FAILED],
+      ['UNKNOWN', UNKNOWN],
+      ['NOT_RUN', NOT_RUN],
+    ])('asks about the same press after the host gave up, and for %s tells the page so', async (value, message) => {
+      const t = press(lost, [value]);
+      await t.send();
+      expect(t.calls.map((c) => c.name)).toEqual(['talenthub_page_action', 'talenthub_page_action_status']);
+      expect(t.calls[1]!.arguments).toEqual({ pressId: idOf(t.calls[0]!), token: 'TOKEN-1' });
+      expect(messages()).toEqual([message]);
+    });
+
+    it.each([
+      ['the hub says it does not know', async () => refusal(UNKNOWN)],
+      ['the answer has no result in _meta', async () => ({ content: [{ type: 'text', text: '{"ten":"Nguyễn Văn A"}' }] })],
+      ['the host words its own timeout as an error result', async () => refusal('Tool call timed out after 30000ms')],
+    ])('does not call it a failure when %s and TalentHub has run it', async (_name, act) => {
+      const t = press(act, ['DONE']);
+      await t.send();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(messages()).toEqual([DONE]);
+      expect(actions(t.calls)).toHaveLength(1);
+    });
+
+    it('waits while TalentHub is still running it, with a notice above the page, and never runs it again', async () => {
+      const t = press(lost, ['RUNNING', 'RUNNING', 'DONE']);
+      await t.send();
+      expect(posted).toEqual([]);
+      expect(root.querySelector('.checking')?.textContent).toBe('Chưa nhận được kết quả, đang hỏi lại TalentHub…');
+      expect(root.querySelectorAll('iframe')).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(messages()).toEqual([DONE]);
+      expect(root.querySelector('.checking')).toBeNull();
+      expect(actions(t.calls)).toHaveLength(1);
+    });
+
+    it('says the result is unknown when TalentHub cannot be asked, after 3 questions', async () => {
+      const t = press(lost, [new Error('no such function')]);
+      await t.send();
+      expect(posted).toEqual([]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(messages()).toEqual([UNKNOWN]);
+      expect(t.asked()).toBe(3);
+    });
+
+    it('stops asking after about 7.5 minutes and says the result is unknown', async () => {
+      const t = press(lost, ['RUNNING']);
+      await t.send();
+      await vi.advanceTimersByTimeAsync(7 * 60_000);
+      expect(posted).toEqual([]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(messages()).toEqual([UNKNOWN]);
+      const asked = t.asked();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(t.asked()).toBe(asked);
+    });
+
+    it.each([['DONE', DONE], ['UNKNOWN', UNKNOWN]])('does not run the same press again after %s, but runs another one', async (value, message) => {
+      const t = press((n) => (n === 1 ? lost() : Promise.resolve(done(n))), [value]);
+      await t.send();
+      await t.send({ ...request, id: 5 });
+      expect(messages()).toEqual([message, message]);
+      expect(actions(t.calls)).toHaveLength(1);
+      await t.send({ ...request, id: 6, params: [{ id: 8 }] });
+      expect(actions(t.calls)).toHaveLength(2);
+      expect(messages()[2]).toBe('ok');
+    });
+
+    it('holds back the same press sent while the first is still being asked about', async () => {
+      const t = press(lost, ['RUNNING']);
+      await t.send();
+      await t.send({ ...request, id: 5 });
+      expect(actions(t.calls)).toHaveLength(1);
+      expect(messages()).toEqual([UNKNOWN]);
+    });
+
+    it.each(['NOT_RUN', 'FAILED'])('runs the same press again, with a new id, after %s', async (value) => {
+      const t = press((n) => (n === 1 ? lost() : Promise.resolve(done(1))), [value]);
+      await t.send();
+      await t.send({ ...request, id: 5 });
+      const [first, second] = actions(t.calls);
+      expect(idOf(second!)).not.toBe(idOf(first!));
+      expect(messages()[1]).toBe('ok');
+    });
+
+    it('lets the press run once the page is opened again', async () => {
+      const t = press((n) => (n === 1 ? lost() : Promise.resolve(done(1))), ['DONE']);
+      await t.send();
+      t.app.ontoolresult(page(PAGE));
+      Object.defineProperty(root.querySelector('iframe')!, 'contentWindow', { value: frameWindow, configurable: true });
+      await t.send();
+      expect(actions(t.calls)).toHaveLength(2);
+    });
+
+    it('stops asking when the page is replaced', async () => {
+      const t = press(lost, ['RUNNING']);
+      await t.send();
+      t.app.ontoolresult(page('<p>trang khác</p>'));
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(t.asked()).toBe(1);
+      expect(posted).toEqual([]);
+      expect(root.querySelector('.checking')).toBeNull();
+    });
+
+    it('does not ask when the data was too large: it never reached TalentHub', async () => {
+      const t = press(() => Promise.reject(new Error('HTTP 413')), ['DONE']);
+      await t.send();
+      expect(messages()).toEqual(['Dữ liệu gửi đi quá lớn.']);
+      expect(t.asked()).toBe(0);
+    });
   });
 
   it('keeps the frame\'s sandbox at allow-scripts only', () => {

@@ -107,7 +107,7 @@ describe('the page trial switch', () => {
     expect(names(off.tools)).toEqual([]);
     expect(off.cards?.map((c) => c.uri)).toEqual([]);
     const on = connector(() => ok({}), { pageTrial: true }).c;
-    expect(names(on.tools)).toEqual(['talenthub_jobs', 'talenthub_report', 'talenthub_open_page', 'talenthub_page_action']);
+    expect(names(on.tools)).toEqual(['talenthub_jobs', 'talenthub_report', 'talenthub_open_page', 'talenthub_page_action', 'talenthub_page_action_status']);
     expect(on.cards?.map((c) => c.uri)).toEqual(['ui://talenthub/page.html']);
   });
 

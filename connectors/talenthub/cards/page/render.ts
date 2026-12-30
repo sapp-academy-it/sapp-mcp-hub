@@ -8,6 +8,7 @@
 // acted in the page (see card.ts).
 
 import { readPageMeta } from './meta';
+import { CHECKING_MESSAGE } from './protocol';
 
 /** What a tool call answers, as the card receives it. */
 export interface CardResult {
@@ -84,6 +85,12 @@ export function renderPage(root: HTMLElement, result: CardResult, open: (url: st
   // srcdoc is a property: the page is parsed in the frame's own document, never into this one.
   frame.srcdoc = html;
   root.replaceChildren(bar, frame);
+}
+
+/** Shown above the page while the card asks TalentHub what became of a press; `on` false takes it away. */
+export function renderChecking(root: HTMLElement, on: boolean): void {
+  root.querySelector('.checking')?.remove();
+  if (on) root.insertBefore(el(root.ownerDocument, 'p', 'notice checking', CHECKING_MESSAGE), root.querySelector('iframe'));
 }
 
 /** Shown when the host would not open the link: the address as text, so the user can copy it. */

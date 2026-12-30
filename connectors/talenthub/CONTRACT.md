@@ -39,7 +39,7 @@ user as "the source system is failing". Messages are not read: the hub shows its
 
 ## Functions
 
-Two functions, both served only when `TALENTHUB_PAGE_TRIAL=true`. TalentHub opens no other function to the hub: the
+Three functions, all served only when `TALENTHUB_PAGE_TRIAL=true`. TalentHub opens no other function to the hub: the
 page's own api functions are reached through `mcp_action`.
 
 ### `mcp_renderPage`
@@ -64,9 +64,13 @@ ask `apiDanhSachJob` with no params and `apiBaoCao` with `[period, from, to, {}]
 list. The hub reads the job statuses as stored (`Mở` is the open one) and `apiBaoCao`'s `sla[].qua` as a list, of which
 only the length is used; tell the hub's side before changing either.
 
-- `args`: `{ "fn": string, "params": array }`; `fn` matches `^api[A-Za-z0-9_]{1,60}$`; `params` is an array of JSON
+- `args`: `{ "fn": string, "params": array, "pressId"?: string }`; `fn` matches `^api[A-Za-z0-9_]{1,60}$`; `params` is an array of JSON
   values, at most 4 MiB (4,194,304 bytes) of UTF-8 as JSON text; the hub refuses more before calling, whatever way TalentHub counts. TalentHub decides which `fn` it runs for which `caller`, as
   the web app does; any `fn` it does not allow → `NOT_FOUND`, a caller who may not run it → `NO_PERMISSION`.
+- `pressId`: 32 lower-case hex digits, new for each press of a button; the hub's read tools send none. For one `caller`
+  and one `pressId` the api function runs **at most once**, also when two requests arrive together. TalentHub takes the
+  id before it runs the function; when it cannot, it does not run it and answers `ACTION_FAILED`. A later request with
+  the same id gets the code `ALREADY_SENT`, only here: the hub shows it as a result that is not known.
 - `data`: `{ "result": <any JSON> }`: what the api function returned.
 - Error codes: `NO_PERMISSION`, `NOT_FOUND` and `INVALID_INPUT` as for every function, and **`ACTION_FAILED`**, only
   here, with `error.message`: a string of at most 300 characters, the message the api function threw. The hub gives it
@@ -75,6 +79,19 @@ only the length is used; tell the hub's side before changing either.
   as a failure of TalentHub (`UPSTREAM_FAILED`), and `ACTION_FAILED` from any other function does too.
 - The hub waits for this function up to 120 s (`mcp_renderPage`: `TALENTHUB_TIMEOUT_MS`, 30 s by default), never
   retries it and never keeps the answer. An action that may write must not be started twice by the same press.
+
+### `mcp_actionStatus`
+
+What became of one press, asked when the answer of `mcp_action` never came. It runs no api function.
+
+- `args`: `{ "pressId": string }`, as in `mcp_action`.
+- `data`: `{ "state": string }`: `RUNNING`; `DONE`; `FAILED` (the api function threw); `UNKNOWN` (Google cut the run off,
+  so nobody knows how much it wrote); `NOT_RUN` (never started). Answering `NOT_RUN` closes the id: a request that arrives
+  after it does not run, so the person may press again.
+- The id belongs to its `caller`: asking about another user's press answers `NOT_RUN` and changes nothing of theirs.
+- Ids are remembered for 6 hours at most, without the function's name, its params, result or message.
+- It is a function of its own, not a field of `mcp_action`: a TalentHub without it fails the question, where an older
+  `mcp_action` would ignore the field and run the action again.
 
 ## Deployment on the TalentHub side
 

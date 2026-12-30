@@ -136,10 +136,10 @@ describe('talenthub page trial through the hub', () => {
     const token = await tokenOf(client);
     calls.length = 0;
     audit.length = 0;
-    const result = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ sdt: '0901234567' }], token } });
+    const result = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiLuuDon', params: [{ sdt: '0901234567' }], pressId: '0123456789abcdef0123456789abcdef', token } });
     await client.close();
     expect(calls).toEqual([
-      { fn: 'mcp_action', params: [{ version: 1, caller: 'hm.one@sapp.edu.vn', args: { fn: 'apiLuuDon', params: [{ sdt: '0901234567' }] } }] },
+      { fn: 'mcp_action', params: [{ version: 1, caller: 'hm.one@sapp.edu.vn', args: { fn: 'apiLuuDon', params: [{ sdt: '0901234567' }], pressId: '0123456789abcdef0123456789abcdef' } }] },
     ]);
     // The result travels in _meta only: the text is a fixed line and there is no structured content.
     expect(result._meta).toEqual({ 'sapp/talenthub-action': { result: { ten: 'Nguyễn Văn B' } } });
@@ -154,7 +154,7 @@ describe('talenthub page trial through the hub', () => {
       fn === 'mcp_renderPage' ? { ok: true, data: { html: PAGE } } : { ok: false, error: { code: 'ACTION_FAILED', message: 'Đơn của Nguyễn Văn C đã bị khóa.' } },
     );
     const token = await tokenOf(client);
-    const result = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiX', params: [], token } });
+    const result = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiX', params: [], pressId: '0123456789abcdef0123456789abcdef', token } });
     await client.close();
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([{ type: 'text', text: 'Đơn của Nguyễn Văn C đã bị khóa.' }]);
@@ -165,8 +165,8 @@ describe('talenthub page trial through the hub', () => {
     const { client, calls } = await start(true);
     const token = await tokenOf(client);
     calls.length = 0;
-    const withCaller = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiX', params: [], token, caller: 'hrm@sapp.edu.vn' } });
-    const badFn = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'deleteAll', params: [], token } });
+    const withCaller = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiX', params: [], pressId: '0123456789abcdef0123456789abcdef', token, caller: 'hrm@sapp.edu.vn' } });
+    const badFn = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'deleteAll', params: [], pressId: '0123456789abcdef0123456789abcdef', token } });
     await client.close();
     expect(withCaller.isError).toBe(true);
     expect(badFn.content).toEqual([{ type: 'text', text: 'Thông tin gửi lên không hợp lệ.' }]);
@@ -179,9 +179,9 @@ describe('talenthub page trial through the hub', () => {
     const othersToken = await tokenOf(other);
     calls.length = 0;
     audit.length = 0;
-    const noToken = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiXoaDon', params: [1] } });
-    const empty = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiXoaDon', params: [1], token: '' } });
-    const wrongUser = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiXoaDon', params: [1], token: othersToken } });
+    const noToken = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiXoaDon', params: [1], pressId: '0123456789abcdef0123456789abcdef' } });
+    const empty = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiXoaDon', params: [1], pressId: '0123456789abcdef0123456789abcdef', token: '' } });
+    const wrongUser = await client.callTool({ name: 'talenthub_page_action', arguments: { fn: 'apiXoaDon', params: [1], pressId: '0123456789abcdef0123456789abcdef', token: othersToken } });
     await client.close();
     await other.close();
     expect([noToken.isError, empty.isError, wrongUser.isError]).toEqual([true, true, true]);

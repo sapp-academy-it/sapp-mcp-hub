@@ -6,15 +6,25 @@ import {
   ACTION_FAILED_MESSAGE,
   ACTION_META_KEY,
   CARD_ACTION_TIMEOUT_MS,
+  CARD_STATUS_TIMEOUT_MS,
+  DONE_UNSEEN_MESSAGE,
+  FAILED_UNSEEN_MESSAGE,
   MAX_ACTIONS_IN_FLIGHT,
   MAX_ACTIONS_WAITING,
+  MAX_STATUS_FAILURES,
+  NOT_RUN_MESSAGE,
+  PAGE_ACTION_STATUS_TOOL,
   PAGE_ACTION_TOOL,
+  PRESS_STATES,
   readActionRequest,
   readOpenRequest,
+  RESULT_UNKNOWN_MESSAGE,
+  STATUS_WAITS_MS,
   TOO_LARGE_MESSAGE,
   type ActionReply,
+  type PressState,
 } from './protocol';
-import { renderLinkFailed, renderLoading, renderPage, safeLink, type CardResult } from './render';
+import { renderChecking, renderLinkFailed, renderLoading, renderPage, safeLink, type CardResult } from './render';
 
 export { ACTION_FAILED_MESSAGE };
 
@@ -26,6 +36,21 @@ function actionResult(meta: unknown): { found: boolean; result?: unknown } {
   const value = typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>)[ACTION_META_KEY] : undefined;
   return typeof value === 'object' && value !== null && 'result' in value ? { found: true, result: (value as { result: unknown }).result } : { found: false };
 }
+
+/** The state in a status answer's `_meta`, or nothing when there is none. */
+function pressState(meta: unknown): PressState | undefined {
+  const value = typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>)[ACTION_META_KEY] : undefined;
+  const state = typeof value === 'object' && value !== null ? (value as { state?: unknown }).state : undefined;
+  return PRESS_STATES.find((known) => known === state);
+}
+
+/** A new id for one press: 32 hex digits. `randomUUID` is missing where the host's page is not a secure context. */
+function newPressId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** What the page is told of a call. */
+type Outcome = { ok: true; result: unknown } | { ok: false; message: string };
 
 /** Whether a failed call says the request was too large: the hub answers HTTP 413 above its body limit. */
 function looksTooLarge(err: unknown): boolean {
@@ -52,10 +77,85 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
   };
   // The token the hub gave this page's card; a new result brings the new page's own.
   let token: string | undefined;
+  // Presses of the page now shown whose result nobody knows, by function and params: the same press again asks what
+  // became of the first one and never runs a second. Opening the page again starts afresh.
+  let unresolved = new Map<string, string>();
   app.ontoolresult = (result: CardResult) => {
     drawn = true;
     token = readPageMeta(result._meta).token;
+    unresolved = new Map();
     renderPage(root, result, open);
+  };
+
+  /** One question to TalentHub about a press; nothing when no usable answer came. */
+  const askState = async (pressId: string, pageToken: string): Promise<PressState | undefined> => {
+    try {
+      const answer = await app.callServerTool(
+        { name: PAGE_ACTION_STATUS_TOOL, arguments: { pressId, token: pageToken } },
+        { timeout: CARD_STATUS_TIMEOUT_MS },
+      );
+      return answer.isError ? undefined : pressState(answer._meta);
+    } catch {
+      return undefined;
+    }
+  };
+
+  let checking = 0;
+  /** Asks until the press has ended, TalentHub stops answering, or the page is gone. */
+  const settle = async (pressId: string, pageToken: string, current: () => boolean): Promise<PressState | undefined> => {
+    checking += 1;
+    renderChecking(root, true);
+    try {
+      let failures = 0;
+      for (const ms of STATUS_WAITS_MS) {
+        if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+        if (!current()) return undefined;
+        const state = await askState(pressId, pageToken);
+        if (state !== undefined && state !== 'RUNNING') return state;
+        failures = state === undefined ? failures + 1 : 0;
+        if (failures >= MAX_STATUS_FAILURES) return undefined;
+      }
+      return undefined;
+    } finally {
+      checking -= 1;
+      if (current()) renderChecking(root, checking > 0);
+    }
+  };
+
+  /** Runs one press, at most once. Without a sure answer it asks TalentHub what became of it, and never runs it again. */
+  const act = async (fn: string, params: unknown[], pageToken: string, current: () => boolean): Promise<Outcome> => {
+    const open = unresolved;
+    const press = JSON.stringify([fn, params]);
+    const outcomeOf = (state: PressState | undefined): Outcome => {
+      // Ended without a write to repeat: the person may press again.
+      if (state === 'NOT_RUN' || state === 'FAILED') open.delete(press);
+      if (state === 'NOT_RUN') return { ok: false, message: NOT_RUN_MESSAGE };
+      if (state === 'FAILED') return { ok: false, message: FAILED_UNSEEN_MESSAGE };
+      return { ok: false, message: state === 'DONE' ? DONE_UNSEEN_MESSAGE : RESULT_UNKNOWN_MESSAGE };
+    };
+    const earlier = open.get(press);
+    if (earlier !== undefined) return outcomeOf(await askState(earlier, pageToken));
+
+    const pressId = newPressId();
+    try {
+      // The wait is longer than the hub's own, so an action that takes a minute is not cut short while it still writes.
+      const result = await app.callServerTool(
+        { name: PAGE_ACTION_TOOL, arguments: { fn, params, pressId, token: pageToken } },
+        { timeout: CARD_ACTION_TIMEOUT_MS },
+      );
+      const found = actionResult(result._meta);
+      if (!result.isError && found.found) return { ok: true, result: found.result };
+      const message = messageOf(result);
+      if (result.isError && message !== RESULT_UNKNOWN_MESSAGE) {
+        // A refusal of the hub or TalentHub, or the host's own words for a wait it gave up: only TalentHub can tell.
+        const state = await askState(pressId, pageToken);
+        if (state === undefined || state === 'FAILED' || state === 'NOT_RUN') return { ok: false, message };
+      }
+    } catch (err) {
+      if (looksTooLarge(err)) return { ok: false, message: TOO_LARGE_MESSAGE };
+    }
+    open.set(press, pressId);
+    return outcomeOf(await settle(pressId, pageToken, current));
   };
 
   // Calls wait their turn: each one holds a slot of the hub for as long as TalentHub takes, so a page that fires
@@ -98,24 +198,10 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
         pump();
       };
       if (!current()) return done();
-      // The wait is longer than the hub's own, so an action that takes a minute is not shown as failed while it still writes.
-      // `new Promise` turns a throw before any promise exists into a failed call, so the slot is always freed.
-      new Promise<Awaited<ReturnType<PageCardApp['callServerTool']>>>((resolve) =>
-        resolve(
-          app.callServerTool(
-            { name: PAGE_ACTION_TOOL, arguments: { fn: request.fn, params: request.params, token: pageToken } },
-            { timeout: CARD_ACTION_TIMEOUT_MS },
-          ),
-        ),
-      )
+      act(request.fn, request.params, pageToken, current)
         .then(
-          (result) => {
-            const found = actionResult(result._meta);
-            if (result.isError) fail(messageOf(result));
-            else if (!found.found) fail(ACTION_FAILED_MESSAGE);
-            else reply({ sappHubReply: true, id: request.id, ok: true, result: found.result });
-          },
-          (err: unknown) => fail(looksTooLarge(err) ? TOO_LARGE_MESSAGE : ACTION_FAILED_MESSAGE),
+          (outcome) => reply({ sappHubReply: true, id: request.id, ...outcome }),
+          () => fail(RESULT_UNKNOWN_MESSAGE),
         )
         .finally(done);
     });

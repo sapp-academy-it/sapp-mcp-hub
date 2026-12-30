@@ -9,8 +9,9 @@ buttons in a card. Served at `/mcp/talenthub`.
 | `talenthub_report` | `mcp_action` → `apiBaoCao` | The recruiting report of a period (month, quarter, year, to date, or from/to): headline figures, time to fill by job (`filled`: somebody was hired)/source/level, SLA by step with how many cases are late now, overdue by division, funnel, hires per TA (names) |
 | `talenthub_open_page` | `mcp_renderPage` | Shows the TalentHub web app page built for the user in a card |
 | `talenthub_page_action` (pages only) | `mcp_action` | Runs one api function of that page as the user, for a button of the page |
+| `talenthub_page_action_status` (pages only) | `mcp_actionStatus` | Tells the card what became of a press it got no answer for; runs nothing |
 
-All four are served only when `TALENTHUB_PAGE_TRIAL=true` (the name is historical: it works with the test and the official TalentHub; the page's
+All five are served only when `TALENTHUB_PAGE_TRIAL=true` (the name is historical: it works with the test and the official TalentHub; the page's
 buttons write to the data TalentHub is using, and on the official one mail reaches the candidates); otherwise the connector serves no tool, a client's `tools/list`
 on it fails ("Method not found"), and it is best left out of `HUB_CONNECTORS`. They call TalentHub's
 Apps Script functions through the Apps Script API, as one system account, passing the signed-in user's email.
@@ -67,6 +68,24 @@ not shown as failed, so a user who retries does not write twice. The host's MCP 
 above its `1mb` default (the example env file sets `5mb`). Not proven yet, needs a real host: whether LibreChat lets a
 card call an app-only tool.
 
+### One press, one write
+
+A wait can end while TalentHub is still writing: the host's (it may be shorter than the hub's 120 s), the hub's or the
+network's. So the card gives each press an id, and TalentHub runs an id at most once. When no sure answer comes, the
+card does not report a failure: it shows "đang hỏi lại TalentHub…" above the page and asks
+`talenthub_page_action_status` with the same id, for about 7.5 minutes at most. It never runs the action again itself.
+
+| TalentHub says | The page is told | The same press again |
+|---|---|---|
+| `DONE` | it ran; reopen the page to see it | asks again, does not run |
+| `UNKNOWN`, or no answer to 3 questions in a row | the result is not known; reopen the page and check | asks again, does not run |
+| `FAILED` | TalentHub reported an error; check first | runs, with a new id |
+| `NOT_RUN` | it did not run | runs, with a new id |
+
+"The same press" is the same function with the same params in the page now shown. Opening the page again starts afresh.
+The page itself stays busy until it is told. An error result also costs one question, since a host may word its own
+timeout as one. If that question gets no answer, the error is shown as it came and the press is not held back.
+
 ### Links
 
 The frame may open no tab, so the shim hands a click on an `http` or `https` link to the card, which asks the host to
@@ -92,7 +111,7 @@ Needed only when the connector is enabled; the hub refuses to start without them
 | `GOOGLE_OAUTH_REFRESH_TOKEN` | required | Refresh token of the system account the script runs as |
 | `TALENTHUB_DEV_MODE` | `false` | `true` runs the latest saved code instead of the deployment (script owner only) |
 | `TALENTHUB_TIMEOUT_MS` | `30000` | Time limit of one call; page actions always wait 120 s |
-| `TALENTHUB_PAGE_TRIAL` | `false` | `true` serves the four tools and the page card |
+| `TALENTHUB_PAGE_TRIAL` | `false` | `true` serves the five tools and the page card |
 
 ## Errors
 

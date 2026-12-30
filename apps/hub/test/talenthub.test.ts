@@ -54,7 +54,7 @@ describe('talenthub through the hub', () => {
     const { client, calls } = await startWithFakeTalentHub();
     const { tools } = await client.listTools();
     await client.close();
-    expect(tools.map((t) => t.name)).toEqual(['talenthub_jobs', 'talenthub_report', 'talenthub_open_page', 'talenthub_page_action']);
+    expect(tools.map((t) => t.name)).toEqual(['talenthub_jobs', 'talenthub_report', 'talenthub_open_page', 'talenthub_page_action', 'talenthub_page_action_status']);
     expect(calls).toEqual([]);
   });
 
