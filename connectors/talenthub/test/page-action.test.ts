@@ -1,7 +1,7 @@
-import type { ToolDefinition } from '@sapp-mcp-hub/core';
+import { HubError, type ToolDefinition } from '@sapp-mcp-hub/core';
 import type { AppsScriptClient } from '@sapp-mcp-hub/google';
 import { describe, expect, it } from 'vitest';
-import { insertAtHead } from '../src/page-action';
+import { insertAtHead, pageActionTool } from '../src/page-action';
 import { configurableTalentHubConnector, createTalentHubConnector, talentHubCaller } from '../src/index';
 import { withoutShim } from './shim-helpers';
 
@@ -9,6 +9,8 @@ const WEB = 'https://talenthub.example/exec';
 const CTX = { identity: { email: 'hm.one@sapp.edu.vn' }, connectorId: 'talenthub' };
 
 const PAGE = '<!DOCTYPE html><html><body>p</body></html>';
+const PRESS = '0123456789abcdef0123456789abcdef';
+const UNKNOWN = 'Chưa rõ kết quả: TalentHub có thể đã ghi thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
 
 function build(answer: (fn: string, params: unknown[]) => unknown, opts: { pageTrial?: boolean; actionAnswer?: typeof answer } = {}) {
   const clock = { t: 1_000_000 };
@@ -37,7 +39,8 @@ function build(answer: (fn: string, params: unknown[]) => unknown, opts: { pageT
     return (opened.meta as Record<string, { token: string }>)['sapp/talenthub-page']!.token;
   };
   /** Runs an action with the user's own token, unless `token` says otherwise (`null` leaves it out). */
-  const run = async (args: Record<string, unknown>, email = 'hm.one@sapp.edu.vn', token?: string | null) => {
+  const run = async (given_: Record<string, unknown>, email = 'hm.one@sapp.edu.vn', token?: string | null) => {
+    const args = { pressId: PRESS, ...given_ };
     const given = token === undefined ? await tokenFor(email) : token;
     calls.length = 0;
     return tool.handler(tool.inputSchema.parse(given === null ? args : { ...args, token: given }), { identity: { email }, connectorId: 'talenthub' });
@@ -52,7 +55,7 @@ describe('talenthub_page_action', () => {
     const t = build(() => ok({ saved: 3, ten: 'Nguyễn Văn A' }));
     const answer = await t.run({ fn: 'apiLuuDon', params: [{ id: 7 }, 'x'] }, 'ta.lead@sapp.edu.vn');
     expect(t.calls).toEqual([
-      { client: 'normal', fn: 'mcp_action', params: [{ version: 1, caller: 'ta.lead@sapp.edu.vn', args: { fn: 'apiLuuDon', params: [{ id: 7 }, 'x'] } }] },
+      { client: 'normal', fn: 'mcp_action', params: [{ version: 1, caller: 'ta.lead@sapp.edu.vn', args: { fn: 'apiLuuDon', params: [{ id: 7 }, 'x'], pressId: PRESS } }] },
     ]);
     // The result goes to the card in _meta; the text is a fixed line and nothing is in the structured content.
     expect(answer.meta).toEqual({ 'sapp/talenthub-action': { result: { saved: 3, ten: 'Nguyễn Văn A' } } });
@@ -65,7 +68,7 @@ describe('talenthub_page_action', () => {
     expect(t.tool.visibility).toEqual(['app']);
     expect(t.tool.readOnly).toBeUndefined();
     for (const extra of [{ caller: 'hrm@sapp.edu.vn' }, { email: 'hrm@sapp.edu.vn' }, { app: 'overview' }]) {
-      expect(t.tool.inputSchema.safeParse({ fn: 'apiX', params: [], ...extra }).success).toBe(false);
+      expect(t.tool.inputSchema.safeParse({ fn: 'apiX', params: [], pressId: PRESS, token: 'x', ...extra }).success).toBe(false);
     }
   });
 
@@ -127,9 +130,9 @@ describe('talenthub_page_action', () => {
     await expect(fail('a'.repeat(300)).run({ fn: 'apiX', params: [] })).rejects.toMatchObject({ message: 'a'.repeat(300) });
     await expect(fail('b'.repeat(301)).run({ fn: 'apiX', params: [] })).rejects.toMatchObject({
       code: 'UPSTREAM_FAILED',
-      message: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.',
+      message: UNKNOWN,
     });
-    await expect(fail(42).run({ fn: 'apiX', params: [] })).rejects.toMatchObject({ code: 'UPSTREAM_FAILED', message: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.' });
+    await expect(fail(42).run({ fn: 'apiX', params: [] })).rejects.toMatchObject({ code: 'UPSTREAM_FAILED', message: UNKNOWN });
   });
 
   it.each([
@@ -137,11 +140,12 @@ describe('talenthub_page_action', () => {
     ['no data', { ok: true }],
     ['an unknown code', { ok: false, error: { code: 'BOOM', message: 'chi tiết nội bộ' } }],
     ['a string', 'ok'],
-  ])('treats %s as an upstream failure without any text from TalentHub', async (_name, answer) => {
+    ['a press sent before', { ok: false, error: { code: 'ALREADY_SENT' } }],
+  ])('says the result is unknown for %s, without any text from TalentHub', async (_name, answer) => {
     const t = build(() => answer);
     await expect(t.run({ fn: 'apiX', params: [] })).rejects.toMatchObject({
       code: 'UPSTREAM_FAILED',
-      message: 'Hệ thống nguồn đang lỗi, vui lòng thử lại sau.',
+      message: UNKNOWN,
     });
   });
 
@@ -229,14 +233,63 @@ describe('the token that lets only the page act', () => {
     c.configure!(env);
     const opened = await find('talenthub_open_page').handler({}, CTX);
     const token = (opened.meta as Record<string, { token: string }>)['sapp/talenthub-page']!.token;
-    await find('talenthub_page_action').handler({ fn: 'apiX', params: [], token }, CTX);
+    await find('talenthub_page_action').handler({ fn: 'apiX', params: [], pressId: PRESS, token }, CTX);
     c.configure!(env);
-    await expect(find('talenthub_page_action').handler({ fn: 'apiX', params: [], token }, CTX)).rejects.toMatchObject({ message: 'Trang đã hết hạn, hãy mở lại trang.' });
+    await expect(find('talenthub_page_action').handler({ fn: 'apiX', params: [], pressId: PRESS, token }, CTX)).rejects.toMatchObject({ message: 'Trang đã hết hạn, hãy mở lại trang.' });
   });
 
   it('is required before the fn and the params are even looked at', async () => {
     const t = build(() => ok(1));
     await expect(t.run({ fn: 'deleteAll', params: [] }, 'hm.one@sapp.edu.vn', 'x')).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+  });
+});
+
+describe('talenthub_page_action_status', () => {
+  const find = (t: ReturnType<typeof build>) => t.c.tools.find((x) => x.name === 'talenthub_page_action_status') as ToolDefinition;
+  const ask = async (t: ReturnType<typeof build>, args: Record<string, unknown> = {}, email = 'hm.one@sapp.edu.vn') => {
+    const token = await t.tokenFor(email);
+    t.calls.length = 0;
+    const tool = find(t);
+    return tool.handler(tool.inputSchema.parse({ pressId: PRESS, token, ...args }), { identity: { email }, connectorId: 'talenthub' });
+  };
+
+  it('asks mcp_actionStatus as the signed-in user, on the normal client, and gives the state to the card in _meta', async () => {
+    const t = build(() => ({ ok: true, data: { state: 'DONE' } }), { actionAnswer: () => ok(1) });
+    const answer = await ask(t);
+    expect(t.calls).toEqual([{ client: 'normal', fn: 'mcp_actionStatus', params: [{ version: 1, caller: 'hm.one@sapp.edu.vn', args: { pressId: PRESS } }] }]);
+    expect(answer).toEqual({ text: 'Đã hỏi kết quả thao tác.', meta: { 'sapp/talenthub-action': { state: 'DONE' } } });
+  });
+
+  it('is for the page only, read-only, and served only with the trial on', () => {
+    expect(find(build(() => ok(1))).visibility).toEqual(['app']);
+    expect(find(build(() => ok(1))).readOnly).toBe(true);
+    expect(find(build(() => ok(1), { pageTrial: false }))).toBeUndefined();
+  });
+
+  it('refuses a token of another user and a malformed id before TalentHub is asked', async () => {
+    const t = build(() => ok(1));
+    const other = await t.tokenFor('ta.one@sapp.edu.vn');
+    await expect(ask(t, { token: other })).rejects.toMatchObject({ code: 'NO_PERMISSION' });
+    await expect(ask(t, { pressId: 'x' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(t.calls).toEqual([]);
+  });
+
+  it('does not pass on a state the contract does not name', async () => {
+    await expect(ask(build(() => ({ ok: true, data: { state: 'MAYBE' } })))).rejects.toMatchObject({ code: 'UPSTREAM_FAILED' });
+  });
+});
+
+describe('the press id', () => {
+  it.each(['', 'x', PRESS.toUpperCase(), `${PRESS}0`])('refuses the id "%s" before TalentHub is asked', async (pressId) => {
+    const t = build(() => ok(1));
+    await expect(t.run({ fn: 'apiX', params: [], pressId })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(t.calls).toEqual([]);
+  });
+
+  it('says the result is unknown when the wait for TalentHub ends without an answer', async () => {
+    const call = talentHubCaller({ client: { run: async () => Promise.reject(new HubError('UPSTREAM_FAILED')) } });
+    const tool = pageActionTool(call, () => ({ mint: () => 'T', verify: () => 'ok' }));
+    await expect(tool.handler({ fn: 'apiX', params: [], pressId: PRESS, token: 'T' }, CTX)).rejects.toMatchObject({ code: 'UPSTREAM_FAILED', message: UNKNOWN });
   });
 });
 
@@ -287,7 +340,7 @@ describe('the trial switch for the action tool', () => {
     const opened = await find('talenthub_open_page').handler({}, CTX);
     const token = (opened.meta as Record<string, { token: string }>)['sapp/talenthub-page']!.token;
     used.length = 0;
-    await find('talenthub_page_action').handler({ fn: 'apiX', params: [], token }, CTX);
+    await find('talenthub_page_action').handler({ fn: 'apiX', params: [], pressId: PRESS, token }, CTX);
     await find('talenthub_open_page').handler({}, CTX);
     expect(used).toEqual(['120000:mcp_action', '8000:mcp_renderPage']);
   });

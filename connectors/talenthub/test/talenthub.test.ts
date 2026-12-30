@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   configurableTalentHubConnector,
   createTalentHubConnector,
+  PAGE_ACTION_STATUS_TOOL,
   PAGE_ACTION_TOOL,
   PAGE_TOOL,
   readTalentHubSettings,
@@ -27,7 +28,7 @@ function fakeClient() {
 describe('what the talenthub connector serves', () => {
   it('serves exactly the two read tools, the page tool and the page action tool, and only the page card, with the trial on', () => {
     const c = createTalentHubConnector({ client: fakeClient().client, webUrl: WEB, pageTrial: true });
-    expect(c.tools.map((t) => t.name)).toEqual(['talenthub_jobs', 'talenthub_report', 'talenthub_open_page', 'talenthub_page_action']);
+    expect(c.tools.map((t) => t.name)).toEqual(['talenthub_jobs', 'talenthub_report', 'talenthub_open_page', 'talenthub_page_action', 'talenthub_page_action_status']);
     expect(c.cards?.map((card) => card.uri)).toEqual(['ui://talenthub/page.html']);
     expect(c.extras).toBeUndefined();
   });
@@ -166,7 +167,7 @@ describe('configurable talenthub connector', () => {
     return { c, made, runs, openPage };
   }
 
-  it('builds its clients from the settings, serves its four tools and opens the page once configured', async () => {
+  it('builds its clients from the settings, serves its five tools and opens the page once configured', async () => {
     const t = build();
     t.c.configure!(full);
     expect(t.made).toEqual([
@@ -174,7 +175,7 @@ describe('configurable talenthub connector', () => {
       // The client of page actions: the same account, but waits as long as the hub allows.
       { deploymentId: 'dep-1', clientId: 'cid', clientSecret: 'secret', refreshToken: 'refresh', devMode: true, timeoutMs: 120000 },
     ]);
-    expect(t.c.tools.map((tool) => tool.name)).toEqual(['talenthub_jobs', 'talenthub_report', PAGE_TOOL, PAGE_ACTION_TOOL]);
+    expect(t.c.tools.map((tool) => tool.name)).toEqual(['talenthub_jobs', 'talenthub_report', PAGE_TOOL, PAGE_ACTION_TOOL, PAGE_ACTION_STATUS_TOOL]);
     expect(t.c.extras).toBeUndefined();
     await expect(t.openPage()).resolves.toMatchObject({ data: { link: 'https://talenthub.example/exec' } });
     expect(t.runs).toEqual(['mcp_renderPage']);
@@ -195,7 +196,7 @@ describe('configurable talenthub connector', () => {
     const configuredOne = build();
     const fresh = build();
     configuredOne.c.configure!(full);
-    expect(configuredOne.c.tools.map((tool) => tool.name)).toEqual(['talenthub_jobs', 'talenthub_report', PAGE_TOOL, PAGE_ACTION_TOOL]);
+    expect(configuredOne.c.tools.map((tool) => tool.name)).toEqual(['talenthub_jobs', 'talenthub_report', PAGE_TOOL, PAGE_ACTION_TOOL, PAGE_ACTION_STATUS_TOOL]);
     expect(fresh.c.tools).toEqual([]);
   });
 });

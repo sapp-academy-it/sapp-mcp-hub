@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_BYTES, paramsBytes } from '../cards/page/protocol';
+import { ACTION_FN_PATTERN, MAX_ACTION_PARAMS_BYTES, paramsBytes, PRESS_ID_PATTERN, PRESS_STATES } from '../cards/page/protocol';
 
 /**
  * The functions TalentHub's Apps Script exposes to the hub. CONTRACT.md describes the same thing for
@@ -46,12 +46,19 @@ export const functions = {
     args: z.object({
       fn: z.string().regex(ACTION_FN_PATTERN),
       params: z.array(z.unknown()).refine((params) => paramsBytes(params) <= MAX_ACTION_PARAMS_BYTES),
+      /** One id per press of a button: TalentHub runs it at most once. The read tools send none. */
+      pressId: z.string().regex(PRESS_ID_PATTERN).optional(),
     }),
     data: z.object({ result: z.unknown() }).refine((data) => 'result' in data),
   },
+  /** Outside version 1: what became of one press of the caller (see CONTRACT.md, "mcp_actionStatus"). Runs nothing. */
+  mcp_actionStatus: {
+    args: z.object({ pressId: z.string().regex(PRESS_ID_PATTERN) }),
+    data: z.object({ state: z.enum(PRESS_STATES) }),
+  },
 } as const;
 
-/** Functions that may answer ACTION_FAILED with the message their api function threw. */
+/** Functions that may answer ACTION_FAILED with the message their api function threw, or ALREADY_SENT. */
 export const ACTION_FUNCTIONS: ReadonlySet<FunctionName> = new Set(['mcp_action']);
 
 /** The longest ACTION_FAILED message accepted from TalentHub. */
@@ -73,6 +80,7 @@ export function envelopeSchema<D extends z.ZodType>(data: D, actionFailed = fals
             ok: z.literal(false),
             error: z.object({ code: z.literal('ACTION_FAILED'), message: z.string().max(ACTION_FAILED_MAX_CHARS) }),
           }),
+          z.object({ ok: z.literal(false), error: z.object({ code: z.literal('ALREADY_SENT') }) }),
         ]
       : []),
   ]);

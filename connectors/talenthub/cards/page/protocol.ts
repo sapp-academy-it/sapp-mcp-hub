@@ -4,6 +4,28 @@
 /** The tool a page's buttons call through the card; the hub serves it to cards only. */
 export const PAGE_ACTION_TOOL = 'talenthub_page_action';
 
+/** The tool the card asks what became of a press it got no answer for; the hub serves it to cards only. */
+export const PAGE_ACTION_STATUS_TOOL = 'talenthub_page_action_status';
+
+/** The id the card gives each press: TalentHub runs one id at most once per user. */
+export const PRESS_ID_PATTERN = /^[0-9a-f]{32}$/;
+
+/**
+ * What TalentHub says of a press. NOT_RUN also closes the id: a request that arrives later does not run, so pressing
+ * again is safe. UNKNOWN: Google cut the run off, nobody knows how much it wrote.
+ */
+export const PRESS_STATES = ['RUNNING', 'DONE', 'FAILED', 'UNKNOWN', 'NOT_RUN'] as const;
+export type PressState = (typeof PRESS_STATES)[number];
+
+/** How long the card waits for one status answer: longer than the hub's default wait for TalentHub (30 s). */
+export const CARD_STATUS_TIMEOUT_MS = 35_000;
+
+/** The waits before each status question, in ms: about 7.5 minutes, past the 7 after which TalentHub calls a run cut off. */
+export const STATUS_WAITS_MS: readonly number[] = [0, 3_000, 5_000, 10_000, 15_000, ...Array<number>(14).fill(30_000)];
+
+/** After this many status questions in a row without an answer the card stops asking. */
+export const MAX_STATUS_FAILURES = 3;
+
 /** The page's api functions a button may call: the same pattern TalentHub's `mcp_action` accepts. */
 export const ACTION_FN_PATTERN = /^api[A-Za-z0-9_]{1,60}$/;
 
@@ -30,6 +52,14 @@ export const MAX_ACTIONS_WAITING = 20;
 
 export const TOO_LARGE_MESSAGE = 'Dữ liệu gửi đi quá lớn.';
 export const ACTION_FAILED_MESSAGE = 'Không thực hiện được thao tác trên TalentHub.';
+export const RESULT_UNKNOWN_MESSAGE =
+  'Chưa rõ kết quả: TalentHub có thể đã ghi thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
+export const DONE_UNSEEN_MESSAGE =
+  'TalentHub đã chạy xong thao tác này nhưng trang chưa nhận được kết quả. Đừng bấm lại, hãy mở lại trang để xem.';
+export const FAILED_UNSEEN_MESSAGE =
+  'TalentHub báo lỗi khi chạy thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
+export const NOT_RUN_MESSAGE = 'Thao tác chưa chạy trên TalentHub, bạn bấm lại được.';
+export const CHECKING_MESSAGE = 'Chưa nhận được kết quả, đang hỏi lại TalentHub…';
 
 /** The capability token: only a page opened for this user may run actions (see src/page-token.ts). */
 export const TOKEN_PATTERN = /^[0-9]{1,16}\.[0-9a-f]{8}\.[0-9a-f]{64}$/;

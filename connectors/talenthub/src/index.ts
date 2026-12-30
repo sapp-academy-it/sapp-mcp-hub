@@ -20,14 +20,14 @@ import {
   type FunctionName,
 } from './contract';
 import { ACTION_TIMEOUT_MS } from '../cards/page/protocol';
-import { PAGE_ACTION_TOOL, pageActionTool, withActionShim } from './page-action';
+import { PAGE_ACTION_STATUS_TOOL, PAGE_ACTION_TOOL, pageActionStatusTool, pageActionTool, withActionShim } from './page-action';
 import { pageTokens, type PageTokens } from './page-token';
 import { JOBS_TOOL, jobsTool, REPORT_TOOL, reportTool } from './read-tools';
 import { PAGE_META_KEY, type PageMeta } from '../cards/page/meta';
 import { html as pageCardHtml } from './cards/page.generated';
 
 export { CONTRACT_VERSION } from './contract';
-export { PAGE_ACTION_TOOL } from './page-action';
+export { PAGE_ACTION_STATUS_TOOL, PAGE_ACTION_TOOL } from './page-action';
 export { JOBS_TOOL, REPORT_TOOL } from './read-tools';
 
 export { ACTION_TIMEOUT_MS };
@@ -59,6 +59,8 @@ export function talentHubCaller(deps: Pick<TalentHubDependencies, 'client'>): Ca
       const { error } = answer.data;
       // The one message passed on: what a page's api function threw, for the page's failure handler.
       if (error.code === 'ACTION_FAILED') throw new HubError('UPSTREAM_FAILED', error.message);
+      // This press reached TalentHub before: what became of it is not known here.
+      if (error.code === 'ALREADY_SENT') throw new HubError('UPSTREAM_FAILED');
       throw new HubError(error.code);
     }
     return answer.data.data as FunctionData<typeof fn>;
@@ -118,11 +120,15 @@ function buildTools(state: () => State, now: () => number = Date.now): ToolDefin
       (fn, caller, args) => state().actionCall(fn, caller, args),
       () => state().tokens,
     ),
+    pageActionStatusTool(
+      (fn, caller, args) => state().call(fn, caller, args),
+      () => state().tokens,
+    ),
   ];
 }
 
-/** Every tool runs on mcp_renderPage or mcp_action: all are served only with `TALENTHUB_PAGE_TRIAL` on. */
-const TRIAL_TOOLS = new Set([JOBS_TOOL, REPORT_TOOL, PAGE_TOOL, PAGE_ACTION_TOOL]);
+/** Every tool runs on mcp_renderPage, mcp_action or mcp_actionStatus: all are served only with `TALENTHUB_PAGE_TRIAL` on. */
+const TRIAL_TOOLS = new Set([JOBS_TOOL, REPORT_TOOL, PAGE_TOOL, PAGE_ACTION_TOOL, PAGE_ACTION_STATUS_TOOL]);
 
 /** The tools and cards to serve: the tools and the page card only when the trial is on. */
 function served(all: Connector, pageTrial: boolean): Pick<Connector, 'tools' | 'cards'> {
