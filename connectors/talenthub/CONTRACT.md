@@ -73,7 +73,8 @@ only the length is used; tell the hub's side before changing either.
   the same id gets the code `ALREADY_SENT`, only here: the hub shows it as a result that is not known.
 - `data`: `{ "result": <any JSON> }`: what the api function returned.
 - Error codes: `NO_PERMISSION`, `NOT_FOUND` and `INVALID_INPUT` as for every function, and **`ACTION_FAILED`**, only
-  here, with `error.message`: a string of at most 300 characters, the message the api function threw. The hub gives it
+  here, with `error.message`: a string of at most 300 characters, the message the api function threw, or TalentHub's own
+  line saying why it did not run it (busy, or this `caller` may only look, not write, through the hub). The hub gives it
   to the page's failure handler as is, so it must be written for the person who pressed the button and must hold no
   secret. The hub never logs it. An `ACTION_FAILED` with no message, a longer one or one that is not a string counts
   as a failure of TalentHub (`UPSTREAM_FAILED`), and `ACTION_FAILED` from any other function does too.
@@ -86,8 +87,8 @@ What became of one press, asked when the answer of `mcp_action` never came. It r
 
 - `args`: `{ "pressId": string }`, as in `mcp_action`.
 - `data`: `{ "state": string }`: `RUNNING`; `DONE`; `FAILED` (the api function threw); `UNKNOWN` (Google cut the run off,
-  so nobody knows how much it wrote); `NOT_RUN` (never started). Answering `NOT_RUN` closes the id: a request that arrives
-  after it does not run, so the person may press again.
+  so nobody knows how much it wrote); `NOT_RUN` (no such press remembered). Answering `NOT_RUN` closes the id: a request that arrives
+  after it does not run. An id can be forgotten early, so the hub reads `NOT_RUN` as "not known", never as "did not run".
 - The id belongs to its `caller`: asking about another user's press answers `NOT_RUN` and changes nothing of theirs.
 - Ids are remembered for 6 hours at most, without the function's name, its params, result or message.
 - It is a function of its own, not a field of `mcp_action`: a TalentHub without it fails the question, where an older

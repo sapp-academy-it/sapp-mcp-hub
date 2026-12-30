@@ -12,7 +12,6 @@ import {
   MAX_ACTIONS_IN_FLIGHT,
   MAX_ACTIONS_WAITING,
   MAX_STATUS_FAILURES,
-  NOT_RUN_MESSAGE,
   PAGE_ACTION_STATUS_TOOL,
   PAGE_ACTION_TOOL,
   PRESS_STATES,
@@ -127,10 +126,12 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
     const open = unresolved;
     const press = JSON.stringify([fn, params]);
     const outcomeOf = (state: PressState | undefined): Outcome => {
-      // Ended without a write to repeat: the person may press again.
-      if (state === 'NOT_RUN' || state === 'FAILED') open.delete(press);
-      if (state === 'NOT_RUN') return { ok: false, message: NOT_RUN_MESSAGE };
-      if (state === 'FAILED') return { ok: false, message: FAILED_UNSEEN_MESSAGE };
+      if (state === 'FAILED') {
+        // Ended with TalentHub's own error: the person may press again.
+        open.delete(press);
+        return { ok: false, message: FAILED_UNSEEN_MESSAGE };
+      }
+      // NOT_RUN is not a promise that nothing was written (see PRESS_STATES), so it stays held back like UNKNOWN.
       return { ok: false, message: state === 'DONE' ? DONE_UNSEEN_MESSAGE : RESULT_UNKNOWN_MESSAGE };
     };
     const earlier = open.get(press);

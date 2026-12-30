@@ -11,8 +11,9 @@ export const PAGE_ACTION_STATUS_TOOL = 'talenthub_page_action_status';
 export const PRESS_ID_PATTERN = /^[0-9a-f]{32}$/;
 
 /**
- * What TalentHub says of a press. NOT_RUN also closes the id: a request that arrives later does not run, so pressing
- * again is safe. UNKNOWN: Google cut the run off, nobody knows how much it wrote.
+ * What TalentHub says of a press. NOT_RUN: it remembers no such press, and closes the id, so a request that arrives later
+ * does not run. It may still have run, since TalentHub's memory can drop an id early: the card treats it as not known.
+ * UNKNOWN: Google cut the run off, nobody knows how much it wrote.
  */
 export const PRESS_STATES = ['RUNNING', 'DONE', 'FAILED', 'UNKNOWN', 'NOT_RUN'] as const;
 export type PressState = (typeof PRESS_STATES)[number];
@@ -58,7 +59,6 @@ export const DONE_UNSEEN_MESSAGE =
   'TalentHub đã chạy xong thao tác này nhưng trang chưa nhận được kết quả. Đừng bấm lại, hãy mở lại trang để xem.';
 export const FAILED_UNSEEN_MESSAGE =
   'TalentHub báo lỗi khi chạy thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
-export const NOT_RUN_MESSAGE = 'Thao tác chưa chạy trên TalentHub, bạn bấm lại được.';
 export const CHECKING_MESSAGE = 'Chưa nhận được kết quả, đang hỏi lại TalentHub…';
 
 /** The capability token: only a page opened for this user may run actions (see src/page-token.ts). */
