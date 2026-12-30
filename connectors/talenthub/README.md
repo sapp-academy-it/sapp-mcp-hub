@@ -78,13 +78,15 @@ card does not report a failure: it shows "đang hỏi lại TalentHub…" above 
 | TalentHub says | The page is told | The same press again |
 |---|---|---|
 | `DONE` | it ran; reopen the page to see it | asks again, does not run |
-| `UNKNOWN`, or no answer to 3 questions in a row | the result is not known; reopen the page and check | asks again, does not run |
+| `UNKNOWN`, `NOT_RUN`, or no answer to 3 questions in a row | the result is not known; reopen the page and check | asks again, does not run |
 | `FAILED` | TalentHub reported an error; check first | runs, with a new id |
-| `NOT_RUN` | it did not run | runs, with a new id |
+
+`NOT_RUN` means TalentHub remembers no such press. Its memory can drop an id early, so the press may have run: the page
+is not told that it did not.
 
 "The same press" is the same function with the same params in the page now shown. Opening the page again starts afresh.
 The page itself stays busy until it is told. An error result also costs one question, since a host may word its own
-timeout as one. If that question gets no answer, the error is shown as it came and the press is not held back.
+timeout as one. If that question gets no answer, or it is `NOT_RUN`, the error is shown as it came and the press is not held back.
 
 ### Links
 

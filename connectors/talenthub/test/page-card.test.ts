@@ -306,7 +306,7 @@ describe('page card actions (google.script.run from the page)', () => {
       if (n++ < 2) throw new Error('boom');
       return done(1);
     });
-    for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id }, source: frameWindow as unknown as Window }));
+    for (const id of [1, 2, 3]) window.dispatchEvent(new MessageEvent('message', { data: { ...request, id, params: [id] }, source: frameWindow as unknown as Window }));
     await wait(20);
     expect(actions(t.calls)).toHaveLength(3);
   });
@@ -337,7 +337,6 @@ describe('page card actions (google.script.run from the page)', () => {
     const UNKNOWN = 'Chưa rõ kết quả: TalentHub có thể đã ghi thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
     const DONE = 'TalentHub đã chạy xong thao tác này nhưng trang chưa nhận được kết quả. Đừng bấm lại, hãy mở lại trang để xem.';
     const FAILED = 'TalentHub báo lỗi khi chạy thao tác này. Hãy mở lại trang để kiểm tra trước khi bấm lại.';
-    const NOT_RUN = 'Thao tác chưa chạy trên TalentHub, bạn bấm lại được.';
     const refusal = (text: string) => ({ isError: true, content: [{ type: 'text', text }] });
     const idOf = (call: Call) => (call.arguments as { pressId: string }).pressId;
     const messages = () => posted.map((p) => (p.message as { message?: string; ok: boolean }).message ?? 'ok');
@@ -365,7 +364,7 @@ describe('page card actions (google.script.run from the page)', () => {
       ['DONE', DONE],
       ['FAILED', FAILED],
       ['UNKNOWN', UNKNOWN],
-      ['NOT_RUN', NOT_RUN],
+      ['NOT_RUN', UNKNOWN],
     ])('asks about the same press after the host gave up, and for %s tells the page so', async (value, message) => {
       const t = press(lost, [value]);
       await t.send();
@@ -419,7 +418,7 @@ describe('page card actions (google.script.run from the page)', () => {
       expect(t.asked()).toBe(asked);
     });
 
-    it.each([['DONE', DONE], ['UNKNOWN', UNKNOWN]])('does not run the same press again after %s, but runs another one', async (value, message) => {
+    it.each([['DONE', DONE], ['UNKNOWN', UNKNOWN], ['NOT_RUN', UNKNOWN]])('does not run the same press again after %s, but runs another one', async (value, message) => {
       const t = press((n) => (n === 1 ? lost() : Promise.resolve(done(n))), [value]);
       await t.send();
       await t.send({ ...request, id: 5 });
@@ -438,8 +437,15 @@ describe('page card actions (google.script.run from the page)', () => {
       expect(messages()).toEqual([UNKNOWN]);
     });
 
-    it.each(['NOT_RUN', 'FAILED'])('runs the same press again, with a new id, after %s', async (value) => {
-      const t = press((n) => (n === 1 ? lost() : Promise.resolve(done(1))), [value]);
+    it('shows a refusal in TalentHub\'s own words when it did not start the press, and lets the person press again', async () => {
+      const t = press((n) => (n === 1 ? Promise.resolve(refusal('Thao tác chưa chạy: bạn chỉ xem được.')) : Promise.resolve(done(1))), ['NOT_RUN']);
+      await t.send();
+      await t.send({ ...request, id: 5 });
+      expect(messages()).toEqual(['Thao tác chưa chạy: bạn chỉ xem được.', 'ok']);
+    });
+
+    it('runs the same press again, with a new id, after FAILED', async () => {
+      const t = press((n) => (n === 1 ? lost() : Promise.resolve(done(1))), ['FAILED']);
       await t.send();
       await t.send({ ...request, id: 5 });
       const [first, second] = actions(t.calls);
