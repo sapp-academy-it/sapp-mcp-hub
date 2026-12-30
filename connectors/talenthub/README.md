@@ -85,7 +85,8 @@ card does not report a failure: it shows "đang hỏi lại TalentHub…" above 
 is not told that it did not.
 
 "The same press" is the same function with the same params in the page now shown. Opening the page again starts afresh.
-The page itself stays busy until it is told. An error result also costs one question, since a host may word its own
+The page itself stays busy until it is told. An error result with no text (a call that failed on the way, such as a
+gateway's 503) is a lost answer too. One with a text also costs one question, since a host may word its own
 timeout as one. If that question gets no answer, or it is `NOT_RUN`, the error is shown as it came and the press is not held back.
 
 ### Links

@@ -56,11 +56,12 @@ function looksTooLarge(err: unknown): boolean {
   return err instanceof Error && /\b413\b|payload too large|request entity too large/i.test(err.message);
 }
 
-function messageOf(result: { content?: unknown }): string {
+/** The text of a result, or nothing when it has none: a call that failed on the way comes back as an error with no text. */
+function messageOf(result: { content?: unknown }): string | undefined {
   const block = Array.isArray(result.content)
     ? result.content.find((c) => typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'text' && typeof (c as { text?: unknown }).text === 'string' && (c as { text: string }).text.trim() !== '')
     : undefined;
-  return block ? (block as { text: string }).text : ACTION_FAILED_MESSAGE;
+  return block ? (block as { text: string }).text : undefined;
 }
 
 /** Wires the card to the host. The handler is set before connecting, so no result is missed; the latest one wins. */
@@ -147,7 +148,7 @@ export function startPageCard(app: PageCardApp, root: HTMLElement): Promise<void
       const found = actionResult(result._meta);
       if (!result.isError && found.found) return { ok: true, result: found.result };
       const message = messageOf(result);
-      if (result.isError && message !== RESULT_UNKNOWN_MESSAGE) {
+      if (result.isError && message !== undefined && message !== RESULT_UNKNOWN_MESSAGE) {
         // A refusal of the hub or TalentHub, or the host's own words for a wait it gave up: only TalentHub can tell.
         const state = await askState(pressId, pageToken);
         if (state === undefined || state === 'FAILED' || state === 'NOT_RUN') return { ok: false, message };

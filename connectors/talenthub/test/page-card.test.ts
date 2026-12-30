@@ -385,6 +385,41 @@ describe('page card actions (google.script.run from the page)', () => {
       expect(actions(t.calls)).toHaveLength(1);
     });
 
+    describe.each([
+      ['no content', { isError: true }],
+      ['empty content', { isError: true, content: [] }],
+      ['an empty text', { isError: true, content: [{ type: 'text', text: ' ' }] }],
+    ])('an error result with %s (a call that failed on the way)', (_name, empty) => {
+      it.each([
+        ['NOT_RUN', UNKNOWN],
+        ['UNKNOWN', UNKNOWN],
+        ['DONE', DONE],
+      ])('is not called a failure when TalentHub says %s, and the same press does not run again', async (value, message) => {
+        const t = press((n) => Promise.resolve(n === 1 ? empty : done(n)), [value]);
+        await t.send();
+        await t.send({ ...request, id: 5 });
+        expect(messages()).toEqual([message, message]);
+        expect(actions(t.calls)).toHaveLength(1);
+        expect(t.calls[1]!.arguments).toEqual({ pressId: idOf(t.calls[0]!), token: 'TOKEN-1' });
+      });
+
+      it('is not known when TalentHub cannot be asked either, and the same press does not run again', async () => {
+        const t = press((n) => Promise.resolve(n === 1 ? empty : done(n)), [new Error('down')]);
+        await t.send();
+        await vi.advanceTimersByTimeAsync(60_000);
+        await t.send({ ...request, id: 5 });
+        expect(messages()).toEqual([UNKNOWN, UNKNOWN]);
+        expect(actions(t.calls)).toHaveLength(1);
+      });
+
+      it('may be pressed again when TalentHub says FAILED', async () => {
+        const t = press((n) => Promise.resolve(n === 1 ? empty : done(n)), ['FAILED']);
+        await t.send();
+        await t.send({ ...request, id: 5 });
+        expect(messages()).toEqual([FAILED, 'ok']);
+      });
+    });
+
     it('waits while TalentHub is still running it, with a notice above the page, and never runs it again', async () => {
       const t = press(lost, ['RUNNING', 'RUNNING', 'DONE']);
       await t.send();
