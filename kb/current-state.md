@@ -12,7 +12,7 @@ Only the current state, overwritten when the repo changes. No history, no how-to
 - MCP App cards: a connector may serve `ui://<id>/<name>.html` pages; `packages/card-kit` builds `connectors/*/cards/*` into one HTML each.
 - A connector may add tools and cards per caller (`extras`); no connector uses it now.
 - Off unless `TALENTHUB_PAGE_TRIAL=true`: `talenthub_open_page` shows the TalentHub page in a card; buttons via card-only `talenthub_page_action`.
-- One press of a button runs at most once; with no answer the card asks `talenthub_page_action_status` (`kb/specs/2026-12-30-talenthub-one-press.md`); a press TalentHub does not know counts as not known (`kb/specs/2026-12-30-talenthub-unknown-press.md`). Needs TalentHub's `mcp_actionStatus`.
+- One press of a button runs at most once; with no answer the card asks `talenthub_page_action_status` (`kb/specs/2026-12-30-talenthub-one-press.md`); a press TalentHub does not know counts as not known (`kb/specs/2026-12-30-talenthub-unknown-press.md`), and an error with no text as a lost answer (`kb/specs/2026-12-30-talenthub-empty-error.md`). Needs TalentHub's `mcp_actionStatus`.
 - Web links clicked in that page open through the host (`kb/specs/2026-12-25-talenthub-match-source.md`).
 - `talenthub_jobs`, `talenthub_report`: named fields via `mcp_action`, no candidate data (`kb/specs/2026-12-24-talenthub-read-tools.md`).
 - `HUB_CONNECTORS` lists the served connectors explicitly; each reads its settings at start (`configure`), missing ones stop the hub.
